@@ -1,4 +1,4 @@
-""""Core immutable data models for the OpenLink simulator."""
+"""Core immutable data models for the OpenLink simulator."""
 
 from dataclasses import dataclass
 from math import isfinite
@@ -69,4 +69,3 @@ class DeliveryRecord:
     delivered: bool
     route: Route | None
     reason: str | None = None
-"
