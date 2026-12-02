@@ -92,3 +92,25 @@ class NetworkTopology:
             elif node_id == link.right:
                 neighbours.append((link.left, link))
         return sorted(neighbours, key=lambda item: item[0])
+
+    def copy(self) -> "NetworkTopology":
+        """Return an isolated topology copy with identical node and link state."""
+        duplicate = NetworkTopology()
+        for node in self.nodes:
+            duplicate.add_node(node)
+        for link in self.links:
+            duplicate.add_link(link)
+        return duplicate
+
+    def is_route_available(self, route: tuple[str, ...]) -> bool:
+        """Check whether every hop in a previously computed route is available."""
+        if len(route) < 2:
+            raise ValueError("a route must contain at least two nodes")
+        for node_id in route:
+            if node_id not in self._nodes:
+                raise KeyError(f"unknown node in route: {node_id}")
+        for left, right in zip(route, route[1:]):
+            link = self._links.get(frozenset((left, right)))
+            if link is None or not link.available:
+                return False
+        return True
