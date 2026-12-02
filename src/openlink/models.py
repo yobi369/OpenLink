@@ -1,6 +1,7 @@
-"""Core immutable data models for the OpenLink simulator."""
+""""Core immutable data models for the OpenLink simulator."""
 
 from dataclasses import dataclass
+from math import isfinite
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,10 +29,10 @@ class Link:
             raise ValueError("link endpoints must not be empty")
         if self.left == self.right:
             raise ValueError("self-links are not supported")
-        if self.latency_ms <= 0:
-            raise ValueError("latency_ms must be positive")
-        if self.bandwidth_mbps <= 0:
-            raise ValueError("bandwidth_mbps must be positive")
+        if not isfinite(self.latency_ms) or self.latency_ms <= 0:
+            raise ValueError("latency_ms must be finite and positive")
+        if not isfinite(self.bandwidth_mbps) or self.bandwidth_mbps <= 0:
+            raise ValueError("bandwidth_mbps must be finite and positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,8 +43,8 @@ class Route:
     def __post_init__(self) -> None:
         if len(self.nodes) < 2:
             raise ValueError("a route must contain at least two nodes")
-        if self.estimated_latency_ms <= 0:
-            raise ValueError("route latency must be positive")
+        if not isfinite(self.estimated_latency_ms) or self.estimated_latency_ms <= 0:
+            raise ValueError("route latency must be finite and positive")
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,3 +69,4 @@ class DeliveryRecord:
     delivered: bool
     route: Route | None
     reason: str | None = None
+"
