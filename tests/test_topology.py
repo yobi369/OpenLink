@@ -66,3 +66,11 @@ def test_rejects_links_to_unknown_nodes() -> None:
 def test_rejects_non_positive_link_metrics() -> None:
     with pytest.raises(ValueError, match="latency"):
         Link("a", "b", latency_ms=0, bandwidth_mbps=10)
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), float("-inf")])
+def test_rejects_non_finite_link_metrics(invalid: float) -> None:
+    with pytest.raises(ValueError, match="finite"):
+        Link("a", "b", latency_ms=invalid, bandwidth_mbps=10)
+    with pytest.raises(ValueError, match="finite"):
+        Link("a", "b", latency_ms=1, bandwidth_mbps=invalid)
