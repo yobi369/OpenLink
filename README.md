@@ -34,9 +34,9 @@ Later research may investigate store-and-forward delivery, federated gateways, a
 
 ## Current status
 
-**Stage:** Research specification and simulator foundation.
+**Stage:** Deterministic simulator and resilience experiment engine.
 
-The initial milestone is a deterministic simulator for a small federated topology, including link failures, route recomputation, message delivery, and reproducible metrics. No live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented at this stage.
+The simulator now supports isolated failure scenarios, including multiple failed links and failed nodes. The experiment runner compares adaptive shortest-latency routing against a fixed-route baseline and reports delivery ratios and recovery-step counts. A recovery step is one deterministic route recomputation, not a wall-clock measurement. Results remain simulated; no live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
 
 ## Planned development gates
 
