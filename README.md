@@ -34,9 +34,9 @@ Later research may investigate store-and-forward delivery, federated gateways, a
 
 ## Current status
 
-**Stage:** Deterministic simulator and resilience experiment engine.
+**Stage:** Deterministic simulator, resilience experiments, and seeded benchmark framework.
 
-The simulator now supports isolated failure scenarios, including multiple failed links and failed nodes. The experiment runner compares adaptive shortest-latency routing against a fixed-route baseline and reports delivery ratios and recovery-step counts. A recovery step is one deterministic route recomputation, not a wall-clock measurement. Results remain simulated; no live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
+OpenLink can generate connected synthetic ring topologies with seeded additional links, inject reproducible link/node failures, and compare adaptive shortest-latency routing with an original fixed-route baseline. Benchmark reports include delivery ratios, recovered deliveries, route changes, and per-scenario outcomes, with JSON and CSV serialization. A recovery step is one deterministic route recomputation, not a wall-clock measurement. Results remain simulated; no live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
 
 ## Planned development gates
 
