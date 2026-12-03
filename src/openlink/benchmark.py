@@ -49,7 +49,7 @@ class BenchmarkConfig:
             raise ValueError("scenario_count must be at least 1")
         if self.failures_per_scenario < 0:
             raise ValueError("failures_per_scenario must not be negative")
-        available_events = (2 * self.node_count) + self.extra_link_count - 2
+        available_events = base_edge_count + self.extra_link_count + self.node_count - 2
         if self.failures_per_scenario > available_events:
             raise ValueError("failures_per_scenario exceeds available failure events")
 
