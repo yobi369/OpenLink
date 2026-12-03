@@ -37,7 +37,8 @@ def test_shared_link_budget_serializes_competing_messages() -> None:
     )
     assert [item.status for item in report.results] == ["delivered", "delivered"]
     assert [item.delivered_step for item in report.results] == [1, 2]
-    assert report.results[1].queue_wait_steps == 1
+    assert report.results[1].queue_wait_steps == 0
+    assert report.total_bytes_transmitted == 1200
 
 
 def test_source_queue_capacity_rejects_excess_messages() -> None:
@@ -83,3 +84,48 @@ def test_duplicate_ids_and_unknown_endpoints_are_rejected() -> None:
 def test_invalid_traffic_config_is_rejected(kwargs: dict) -> None:
     with pytest.raises(ValueError):
         TrafficConfig(**kwargs)
+
+
+
+def test_large_message_is_fragmented_across_multiple_ticks() -> None:
+    payload = b"z" * 2500
+    report = run_traffic_workload(
+        traffic_topology(), (Message("large", "a", "b", payload),),
+        TrafficConfig(tick_duration_ms=1, max_steps=5),
+    )
+    result = report.results[0]
+    assert result.status == "delivered"
+    assert result.hops == 1
+    assert result.delivered_step == 3
+    assert result.bytes_transmitted == len(payload)
+    assert report.total_bytes_transmitted == len(payload)
+
+
+def test_expired_message_reports_partial_bytes_already_serialized() -> None:
+    payload = b"z" * 2500
+    report = run_traffic_workload(
+        traffic_topology(), (Message("partial", "a", "b", payload),),
+        TrafficConfig(tick_duration_ms=1, max_steps=1),
+    )
+    result = report.results[0]
+    assert result.status == "expired"
+    assert result.bytes_transmitted == 1000
+    assert report.total_bytes_transmitted == 1000
+
+
+def test_zero_length_message_can_be_forwarded_without_bandwidth() -> None:
+    report = run_traffic_workload(
+        traffic_topology(), (Message("empty", "a", "b", b""),),
+        TrafficConfig(tick_duration_ms=1, max_steps=2),
+    )
+    assert report.results[0].status == "delivered"
+    assert report.results[0].bytes_transmitted == 0
+
+
+def test_message_finishing_on_final_tick_is_delivered() -> None:
+    report = run_traffic_workload(
+        traffic_topology(), (Message("last-tick", "a", "b", b"x" * 600),),
+        TrafficConfig(tick_duration_ms=1, max_steps=1),
+    )
+    assert report.results[0].status == "delivered"
+    assert report.results[0].delivered_step == 1
