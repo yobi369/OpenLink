@@ -96,6 +96,11 @@ class PacketTrafficReport:
     retransmission_bytes: int
     link_events_applied: int
 
+    @property
+    def delivery_rate(self) -> float:
+        """Fraction of submitted messages delivered within the simulation horizon."""
+        return self.delivered / len(self.results) if self.results else 0.0
+
 
 @dataclass(slots=True)
 class _Packet:

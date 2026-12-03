@@ -115,6 +115,18 @@ def test_invalid_packet_config_is_rejected(kwargs: dict) -> None:
         PacketConfig(**kwargs)
 
 
+
+def test_delivery_rate_includes_rejected_messages_in_denominator() -> None:
+    report = run_packet_workload(
+        resilient_topology(),
+        (Message("accepted", "a", "b", b"x"), Message("rejected", "a", "b", b"y")),
+        config=PacketConfig(queue_capacity=1, max_steps=4),
+    )
+    assert report.delivered == 1
+    assert report.rejected == 1
+    assert report.delivery_rate == 0.5
+
+
 def test_event_for_unknown_link_is_rejected() -> None:
     with pytest.raises(KeyError, match="unknown link"):
         run_packet_workload(
