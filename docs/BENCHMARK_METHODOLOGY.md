@@ -1,0 +1,52 @@
+# Benchmark methodology
+
+## Purpose
+
+This benchmark provides a deterministic, repeatable way to compare OpenLink's adaptive shortest-latency route calculation with a fixed-route baseline under controlled synthetic failures. It is a software experiment harness, not a live-network test.
+
+## Generated topology
+
+For a configuration with N nodes, the generator creates:
+
+- N named nodes assigned deterministically across three synthetic domains.
+- A ring backbone, ensuring the initial graph is connected.
+- A configured number of additional non-ring links selected using the configured seed.
+- Positive integer latency and bandwidth attributes generated from the same seeded pseudo-random generator.
+
+The ring is a topology-generation convenience, not a claim that real federated networks have ring structure.
+
+## Fault injection
+
+Each scenario samples a configured number of distinct events from the generated links and non-endpoint nodes. Source and destination nodes are excluded from node-failure sampling so the benchmark can measure path resilience rather than trivially failing the endpoints. A scenario may combine link and node failures. The source topology is not mutated by experiment execution.
+
+## Strategies
+
+- **Fixed-route baseline:** shortest-latency route computed before any failures; delivery succeeds only if every hop remains available.
+- **Adaptive strategy:** shortest-latency route recomputed against the post-failure topology.
+
+Both strategies use the same topology, link metrics, and failure scenario. This isolates the effect of route recomputation within this simulator. It does not compare against Babel, OSPF, BGP, DTN, or any production routing implementation.
+
+## Metrics
+
+- **Delivery ratio:** delivered attempts divided by total scenarios, reported independently for each strategy.
+- **Recovered deliveries:** scenarios where the fixed route is broken but adaptive routing still delivers.
+- **Route changes:** successful adaptive deliveries whose selected route differs from the pre-failure baseline route.
+- **Recovery steps:** currently a deterministic count of one route recomputation for recovered scenarios. It is not elapsed time, convergence duration, packet loss duration, or a measured latency.
+- **Per-scenario record:** failed links/nodes, delivery outcomes, selected routes, and recovery-step count.
+
+JSON and CSV serializers expose the scenario-level records for independent analysis. The benchmark API returns text; it does not write files or access external systems.
+
+## Reproducibility
+
+A fixed BenchmarkConfig produces the same generated topology, failure scenarios, result sequence, and serialized output under the same supported Python behavior. Record the complete configuration and seed alongside any reported result. Do not compare results produced with different configurations as if they were controlled trials.
+
+## Limitations and next research gates
+
+- Synthetic graph distributions may not represent real Internet, mesh, cellular, or institutional networks.
+- Link latency and bandwidth are configured attributes, not measured values.
+- The simulator currently models a single message-delivery decision per scenario; it does not model queues, congestion, packet-level behavior, retransmission timers, or traffic load.
+- Node failure is modeled by disabling incident links; there is no process, power, or physical-device model.
+- The adaptive strategy is the same deterministic shortest-latency algorithm already in OpenLink, not a new routing protocol.
+- No statistical confidence intervals, live-device experiments, security claims, or field validation are provided by this milestone.
+
+Future research should add workload/traffic models, multiple routing strategies, repeated trials across topology families, confidence intervals, and a separately reviewed real-network validation plan before making operational performance claims.
