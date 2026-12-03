@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import random
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from statistics import mean, stdev
 
 from .benchmark import BenchmarkConfig, generate_topology
@@ -45,7 +45,8 @@ class PacketBenchmarkConfig:
             raise ValueError("event_link_count must be an integer")
         if self.event_link_count < 0:
             raise ValueError("event_link_count must not be negative")
-        if self.event_link_count > self.node_count - 1 + self.extra_link_count:
+        backbone_edges = self.node_count if self.topology_family == "ring" else self.node_count - 1
+        if self.event_link_count > backbone_edges + self.extra_link_count:
             raise ValueError("event_link_count exceeds the topology link count")
         if self.max_steps < 8 + max(0, self.event_link_count - 1) * 5:
             raise ValueError("max_steps is too short for the scheduled event horizon")
