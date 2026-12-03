@@ -3,6 +3,7 @@ name: Packet resilience research benchmark
 on:
   push:
     branches:
+      - main
       - research/packet-resilience-results
     paths:
       - "src/openlink/**"
