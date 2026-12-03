@@ -23,15 +23,28 @@ class BenchmarkConfig:
     scenario_count: int = 40
     failures_per_scenario: int = 2
     seed: int = 20261202
+    topology_family: str = "ring"
 
     def __post_init__(self) -> None:
         if self.node_count < 3:
             raise ValueError("node_count must be at least 3")
         if self.extra_link_count < 0:
             raise ValueError("extra_link_count must not be negative")
-        maximum_extra = self.node_count * (self.node_count - 3) // 2
+        if self.topology_family not in {"ring", "hub_spoke", "random_tree"}:
+            raise ValueError(
+                "topology_family must be 'ring', 'hub_spoke', or 'random_tree'"
+            )
+        base_edge_count = (
+            self.node_count if self.topology_family == "ring"
+            else self.node_count - 1
+        )
+        maximum_extra = (
+            self.node_count * (self.node_count - 1) // 2
+        ) - base_edge_count
         if self.extra_link_count > maximum_extra:
-            raise ValueError("extra_link_count exceeds the number of non-ring links")
+            raise ValueError(
+                "extra_link_count exceeds the number of available non-backbone links"
+            )
         if self.scenario_count < 1:
             raise ValueError("scenario_count must be at least 1")
         if self.failures_per_scenario < 0:
@@ -74,32 +87,49 @@ class BenchmarkSweepReport:
 
 
 def generate_topology(config: BenchmarkConfig) -> NetworkTopology:
-    """Create a connected ring plus seeded non-ring links."""
+    """Create a seeded connected topology from the selected graph family."""
     rng = random.Random(config.seed)
     topology = NetworkTopology()
     node_ids = tuple(f"node-{index:03d}" for index in range(config.node_count))
     for index, node_id in enumerate(node_ids):
         topology.add_node(Node(node_id, f"domain-{index % 3}"))
 
-    ring_edges = {
-        frozenset((node_ids[index], node_ids[(index + 1) % config.node_count]))
-        for index in range(config.node_count)
-    }
+    if config.topology_family == "ring":
+        backbone = {
+            frozenset((node_ids[index], node_ids[(index + 1) % config.node_count]))
+            for index in range(config.node_count)
+        }
+    elif config.topology_family == "hub_spoke":
+        hub = node_ids[0]
+        backbone = {
+            frozenset((hub, node_id)) for node_id in node_ids[1:]
+        }
+    else:
+        # A seeded random recursive tree: every new node attaches to one
+        # earlier node, guaranteeing connectivity with n-1 backbone edges.
+        backbone = set()
+        for index in range(1, config.node_count):
+            parent = rng.choice(node_ids[:index])
+            backbone.add(frozenset((node_ids[index], parent)))
+
     candidates = [
         (node_ids[left], node_ids[right])
         for left in range(config.node_count)
         for right in range(left + 1, config.node_count)
-        if frozenset((node_ids[left], node_ids[right])) not in ring_edges
+        if frozenset((node_ids[left], node_ids[right])) not in backbone
     ]
     selected = rng.sample(candidates, config.extra_link_count)
     edges = sorted(
-        [(node_ids[index], node_ids[(index + 1) % config.node_count])
-         for index in range(config.node_count)] + selected
+        [tuple(sorted(edge)) for edge in backbone] + selected
     )
     for left, right in edges:
         topology.add_link(
-            Link(left, right, latency_ms=rng.randint(2, 40),
-                 bandwidth_mbps=rng.randint(20, 1000))
+            Link(
+                left,
+                right,
+                latency_ms=rng.randint(2, 40),
+                bandwidth_mbps=rng.randint(20, 1000),
+            )
         )
     return topology
 
