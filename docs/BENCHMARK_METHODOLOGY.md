@@ -15,6 +15,34 @@ For a configuration with N nodes, the generator creates:
 
 The ring is a topology-generation convenience, not a claim that real federated networks have ring structure.
 
+## Generated topology families
+
+The generator supports three connected synthetic graph families:
+
+- **Ring:** a cycle backbone with optional seeded non-ring links. This remains the default for backward compatibility.
+- **Hub-and-spoke:** one central node connected to every other node, with optional additional links among the spokes.
+- **Random tree:** a seeded random recursive tree in which each new node attaches to one earlier node, with optional additional links.
+
+All families use the same node/domain labels, positive synthetic link attributes, failure-scenario generator, routing logic, and benchmark metrics. The configured extra-link count is validated against the number of possible non-backbone edges for the selected family. Comparing families helps expose sensitivity to graph structure; it does not make these distributions representative of production networks.
+
+Example:
+
+```python
+from openlink import BenchmarkConfig, run_benchmark_sweep
+
+configs = tuple(
+    BenchmarkConfig(
+        node_count=12,
+        extra_link_count=4,
+        scenario_count=50,
+        failures_per_scenario=2,
+        topology_family=family,
+    )
+    for family in ("ring", "hub_spoke", "random_tree")
+)
+report = run_benchmark_sweep(configs, seeds=(101, 202, 303, 404, 505))
+```
+
 ## Fault injection
 
 Each scenario samples a configured number of distinct events from the generated links and non-endpoint nodes. Source and destination nodes are excluded from node-failure sampling so the benchmark can measure path resilience rather than trivially failing the endpoints. A scenario may combine link and node failures. The source topology is not mutated by experiment execution.
