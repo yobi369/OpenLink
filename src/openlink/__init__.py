@@ -5,6 +5,10 @@ from .benchmark import (
     benchmark_sweep_to_json, benchmark_to_csv, benchmark_to_json,
     generate_scenarios, generate_topology, run_benchmark, run_benchmark_sweep,
 )
+from .dynamic import (
+    LinkEvent, PacketConfig, PacketMessageResult, PacketTrafficReport,
+    run_packet_workload, run_strategy_comparison,
+)
 from .experiments import (
     ExperimentResult, ExperimentSummary, FailureScenario, run_experiment, run_experiments,
 )
@@ -16,11 +20,13 @@ from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_tra
 __all__ = [
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
     "DeliveryRecord", "ExperimentResult", "ExperimentSummary", "FailureScenario",
-    "Link", "Message", "NetworkTopology", "Node", "NoRouteError", "Route",
+    "Link", "LinkEvent", "Message", "NetworkTopology", "Node", "NoRouteError",
+    "PacketConfig", "PacketMessageResult", "PacketTrafficReport", "Route",
     "TrafficConfig", "TrafficMessageResult", "TrafficReport",
     "benchmark_sweep_to_json", "benchmark_to_csv", "benchmark_to_json",
     "deliver_message", "generate_scenarios", "generate_topology", "run_benchmark",
-    "run_benchmark_sweep", "run_experiment", "run_experiments", "run_traffic_workload",
+    "run_benchmark_sweep", "run_experiment", "run_experiments",
+    "run_packet_workload", "run_strategy_comparison", "run_traffic_workload",
 ]
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

@@ -12,17 +12,19 @@ Can a federated communication engine preserve authenticated message delivery acr
 
 ## Initial research scope
 
-The implementation focuses on a reproducible, deterministic network simulator:
+The implementation focuses on reproducible, deterministic network simulation:
 
 1. Model nodes, links, network domains, and link state.
 2. Compute routes using explicit, inspectable link metrics.
 3. Deliver messages over available paths.
 4. Detect path failure and recompute a route.
-5. Model bounded FIFO queues, store-and-forward relaying, shared per-tick link budgets, retries, and expiry.
-6. Compare adaptive routing and fixed-route baselines across seeded synthetic topologies.
-7. Test failure and traffic scenarios without touching real networks.
+5. Model bounded FIFO queues, store-and-forward relaying, shared per-tick link byte budgets, retries, and expiry.
+6. Fragment payloads into MTU-bounded packets and reassemble complete messages at the destination.
+7. Inject scheduled link degradation, outages, recovery, bandwidth changes, and packet loss.
+8. Preserve in-flight packet byte progress during link outages and retransmit lost packets after deterministic timeouts.
+9. Compare adaptive routing and fixed-route baselines under identical seeded workloads and event schedules.
 
-Future research may investigate fragmentation, alternative queue schedulers, federated gateways, authenticated relays, cryptographic agility, and AI-assisted anomaly detection. These are roadmap items, not current capabilities.
+The packet engine is a discrete-time research abstraction. It models MTU-bounded fragmentation and message reassembly, not a complete wire-compatible IPv4/IPv6 stack: IP identification/fragment-offset fields, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
 ## Research principles
 
@@ -35,22 +37,15 @@ Future research may investigate fragmentation, alternative queue schedulers, fed
 
 ## Current status
 
-**Stage:** Deterministic topology and routing simulator, failure experiments, repeated-seed benchmark sweeps, three synthetic topology families, and a first bounded traffic-workload model.
+**Stage:** Deterministic topology and routing, seeded failure experiments, repeated-seed benchmark sweeps, three synthetic topology families, bounded message traffic, and an MTU-aware packet/failure simulation engine.
 
-The benchmark engine generates connected synthetic ring, hub-and-spoke, and random-tree topologies, injects reproducible link/node failures, and compares adaptive shortest-latency routing with a fixed-route baseline. The traffic engine accepts ordered message workloads, enforces per-node FIFO queue capacity, applies shared per-tick link byte budgets, retries blocked messages, and expires messages at a configured simulation horizon. Transfers are atomic; fragmentation and packet-level protocol behaviour are not modelled. Simulation steps are not wall-clock network measurements. No live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
+The packet engine supports payload fragmentation under a configured MTU, packet-level serialization and reassembly, scheduled link availability/bandwidth/loss changes, preserved partial serialization across outages, timeout-based retransmission, bounded packet queues, and fixed-versus-adaptive route comparison. Reports include packet delivery, queue depth by step, retransmission bytes, and simulated recovery steps. All counters are discrete simulation measurements, not wall-clock network measurements.
 
-## Planned development gates
-
-1. Research specification, prior-art review, and threat model.
-2. Deterministic topology, routing, and bounded traffic simulation.
-3. Comparative workload and queue-scheduler experiments.
-4. Federated-domain trust and secure relay design.
-5. Cryptographic agility prototype using reviewed libraries and standards.
-6. Comparative benchmarks, security evaluation, and field-validation plan.
+No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
-The initial implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow and [docs/](docs/) for the research specification.
+The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/](docs/) for development workflow and research methodology.
 
 ## Responsible-use boundary
 
