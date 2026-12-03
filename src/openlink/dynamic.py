@@ -7,9 +7,9 @@ It is not a kernel IP stack or a wire-compatible network implementation.
 from __future__ import annotations
 
 import random
-from math import isfinite
 from collections import deque
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
+from math import isfinite
 
 from .models import Link, Message
 from .topology import NetworkTopology, NoRouteError
@@ -153,7 +153,6 @@ def run_packet_workload(
     queues: dict[str, deque[_Packet]] = {node: deque() for node in sorted(nodes)}
     packet_totals: dict[str, int] = {}
     delivered_packets: dict[str, set[int]] = {m.message_id: set() for m in messages}
-    packet_counts: dict[str, int] = {}
     transmitted: dict[str, int] = {m.message_id: 0 for m in messages}
     retrans_bytes: dict[str, int] = {m.message_id: 0 for m in messages}
     retransmissions: dict[str, int] = {m.message_id: 0 for m in messages}
@@ -167,7 +166,6 @@ def run_packet_workload(
     for message in messages:
         sizes = _packet_sizes(message, payload_limit)
         packet_totals[message.message_id] = len(sizes)
-        packet_counts[message.message_id] = len(sizes)
         try:
             fixed_routes[message.message_id] = topology.shortest_latency_route(
                 message.source, message.destination
@@ -201,7 +199,8 @@ def run_packet_workload(
                 event.available if event.available is not None else old.available,
                 )
             # Loss probability is held separately because Link is a topology model.
-            loss_map[edge] = event.loss_probability if event.loss_probability is not None else loss_map.get(edge, 0.0)
+            if event.loss_probability is not None:
+                loss_map[edge] = event.loss_probability
             applied += 1
         budgets = {
             edge: int(link.bandwidth_mbps * 125 * config.tick_duration_ms)
@@ -273,6 +272,8 @@ def run_packet_workload(
                     packet.offset += sent
                     budgets[edge] -= sent
                     transmitted[mid] += sent
+                    if first_blocked[mid] is not None and first_resumed[mid] is None:
+                        first_resumed[mid] = step
                     if packet.attempts:
                         retrans_bytes[mid] += sent
                 if packet.offset < packet_wire_size:
@@ -297,8 +298,6 @@ def run_packet_workload(
                     queue.append(packet)
                     continue
                 packet.attempts = 0
-                if first_blocked[mid] is not None and first_resumed[mid] is None:
-                    first_resumed[mid] = step
                 if len(target) >= config.queue_capacity:
                     packet.ready_step = step + 1
                     queue.append(packet)
@@ -326,7 +325,9 @@ def run_packet_workload(
         sum(transmitted.values()), sum(retrans_bytes.values()), applied)
 
 
-def topology_from_state(original: NetworkTopology, links: dict[frozenset[str], Link]) -> NetworkTopology:
+def topology_from_state(
+    original: NetworkTopology, links: dict[frozenset[str], Link]
+) -> NetworkTopology:
     """Create a route view with the current simulated link availability/metrics."""
     view = NetworkTopology()
     for node in original.nodes:

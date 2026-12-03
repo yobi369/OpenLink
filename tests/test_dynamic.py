@@ -33,17 +33,35 @@ def test_packetization_reassembles_large_message() -> None:
 
 def test_link_outage_pauses_packet_and_resumes_after_recovery() -> None:
     events = (
-        LinkEvent(1, "a", "b", available=False),
+        LinkEvent(2, "a", "b", available=False),
         LinkEvent(3, "a", "b", available=True),
     )
     report = run_packet_workload(
-        resilient_topology(), (Message("m", "a", "b", b"x" * 500),),
-        events, PacketConfig(mtu_bytes=600, header_bytes=20, max_steps=6),
+        resilient_topology(), (Message("m", "a", "b", b"x" * 1000),),
+        events, PacketConfig(mtu_bytes=1020, header_bytes=20, tick_duration_ms=1, max_steps=6), strategy="fixed",
     )
     result = report.results[0]
     assert result.status == "delivered"
-    assert result.recovery_steps == 2
+    assert result.recovery_steps == 1
+    assert result.bytes_transmitted == 1020
     assert result.packets_delivered == 1
+
+
+
+def test_bandwidth_degradation_and_restoration_preserve_packet_offset() -> None:
+    events = (
+        LinkEvent(2, "a", "b", bandwidth_mbps=0.008),
+        LinkEvent(4, "a", "b", bandwidth_mbps=8),
+    )
+    report = run_packet_workload(
+        resilient_topology(), (Message("m", "a", "b", b"x" * 1500),),
+        events, PacketConfig(mtu_bytes=1520, header_bytes=20, tick_duration_ms=1,
+                             max_steps=8), strategy="fixed",
+    )
+    result = report.results[0]
+    assert result.status == "delivered"
+    assert result.bytes_transmitted == 1520
+    assert report.link_events_applied == 2
 
 
 def test_loss_triggers_timeout_and_retransmission() -> None:
@@ -53,7 +71,7 @@ def test_loss_triggers_timeout_and_retransmission() -> None:
     )
     report = run_packet_workload(
         resilient_topology(), (Message("m", "a", "b", b"payload"),),
-        events, PacketConfig(retransmission_timeout_steps=2, max_retries=2, max_steps=8),
+        events, PacketConfig(retransmission_timeout_steps=2, max_retries=2, max_steps=8), strategy="fixed",
     )
     result = report.results[0]
     assert result.status == "delivered"
