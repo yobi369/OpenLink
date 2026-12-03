@@ -1,3 +1,7 @@
+from openlink import BenchmarkConfig
+from openlink.benchmark import generate_scenarios, generate_topology
+
+
 def test_generated_topology_is_connected_and_has_configured_edge_count() -> None:
     config = BenchmarkConfig(node_count=7, extra_link_count=5, scenario_count=4,
                              failures_per_scenario=2, seed=33)
