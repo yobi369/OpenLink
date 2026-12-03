@@ -1,0 +1,35 @@
+name: Packet resilience research benchmark
+
+on:
+  push:
+    branches:
+      - main
+      - research/packet-resilience-results
+    paths:
+      - "src/openlink/**"
+      - "scripts/run_packet_benchmark.py"
+      - ".github/workflows/packet-benchmark.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package
+        run: python -m pip install .
+      - name: Run expanded reproducible matrix
+        run: python scripts/run_packet_benchmark.py
+      - name: Preserve raw benchmark record
+        uses: actions/upload-artifact@v4
+        with:
+          name: openlink-packet-resilience-${{ github.sha }}
+          path: artifacts/packet-resilience-benchmark.json
+          if-no-files-found: error
+          retention-days: 90
