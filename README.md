@@ -34,9 +34,9 @@ Later research may investigate store-and-forward delivery, federated gateways, a
 
 ## Current status
 
-**Stage:** Deterministic simulator, resilience experiments, and seeded benchmark framework with repeated-seed evaluation sweeps.
+**Stage:** Deterministic simulator, resilience experiments, repeated-seed evaluation sweeps, and three synthetic topology families.
 
-OpenLink can generate connected synthetic ring topologies with seeded additional links, inject reproducible link/node failures, and compare adaptive shortest-latency routing with an original fixed-route baseline. Benchmark reports include delivery ratios, recovered deliveries, route changes, and per-scenario outcomes, with JSON and CSV serialization. A repeated-seed sweep API evaluates multiple network/failure configurations across a shared seed set and reports per-configuration means and between-run sample standard deviations while preserving seed-level results. A recovery step is one deterministic route recomputation, not a wall-clock measurement. Results remain simulated; no live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
+OpenLink can generate connected synthetic ring, hub-and-spoke, and random-tree topologies with seeded additional links, inject reproducible link/node failures, and compare adaptive shortest-latency routing with an original fixed-route baseline. Benchmark reports include delivery ratios, recovered deliveries, route changes, and per-scenario outcomes, with JSON and CSV serialization. A repeated-seed sweep API evaluates multiple network/failure configurations across a shared seed set and reports per-configuration means and between-run sample standard deviations while preserving seed-level results. A recovery step is one deterministic route recomputation, not a wall-clock measurement. Results remain simulated; no live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
 
 ## Planned development gates
 
