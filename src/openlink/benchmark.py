@@ -6,10 +6,11 @@ import csv
 import io
 import json
 import random
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from statistics import mean, stdev
 
 from .experiments import ExperimentResult, ExperimentSummary, FailureScenario, run_experiments
-from .models import Message, Node, Link
+from .models import Link, Message, Node
 from .topology import NetworkTopology
 
 
@@ -50,6 +51,28 @@ class BenchmarkReport:
     route_changes: int
 
 
+@dataclass(frozen=True, slots=True)
+class BenchmarkSweepPoint:
+    """Repeated-seed results for one fixed network/failure configuration."""
+
+    config: BenchmarkConfig
+    runs: tuple[BenchmarkReport, ...]
+    mean_adaptive_delivery_ratio: float
+    stdev_adaptive_delivery_ratio: float
+    mean_baseline_delivery_ratio: float
+    stdev_baseline_delivery_ratio: float
+    mean_recovered_deliveries: float
+    mean_route_changes: float
+
+
+@dataclass(frozen=True, slots=True)
+class BenchmarkSweepReport:
+    """A reproducible matrix of benchmark configurations and random seeds."""
+
+    seeds: tuple[int, ...]
+    points: tuple[BenchmarkSweepPoint, ...]
+
+
 def generate_topology(config: BenchmarkConfig) -> NetworkTopology:
     """Create a connected ring plus seeded non-ring links."""
     rng = random.Random(config.seed)
@@ -87,9 +110,11 @@ def generate_scenarios(
     """Generate repeatable, non-duplicated failure events for each scenario."""
     rng = random.Random(config.seed ^ 0x5EED5EED)
     link_events = [("link", link.left, link.right) for link in topology.links]
+    source = "node-000"
+    destination = f"node-{config.node_count - 1:03d}"
     node_events = [
         ("node", node.node_id, "") for node in topology.nodes
-        if node.node_id not in ("node-000", f"node-{config.node_count - 1:03d}")
+        if node.node_id not in (source, destination)
     ]
     events = link_events + node_events
     if config.failures_per_scenario > len(events):
@@ -125,6 +150,76 @@ def run_benchmark(config: BenchmarkConfig = BenchmarkConfig()) -> BenchmarkRepor
         for result in results
     )
     return BenchmarkReport(config, results, summary, route_changes)
+
+
+def run_benchmark_sweep(
+    configurations: tuple[BenchmarkConfig, ...],
+    seeds: tuple[int, ...],
+) -> BenchmarkSweepReport:
+    """Run every configuration over every seed and summarize across trials.
+
+    Each configuration is held constant while seeds vary. This supports
+    controlled comparisons across network sizes and failure intensities.
+    Standard deviations describe variation between seeded runs; they are not
+    confidence intervals and do not imply real-network performance.
+    """
+    if not configurations:
+        raise ValueError("at least one benchmark configuration is required")
+    if not seeds:
+        raise ValueError("at least one seed is required")
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("seeds must be unique")
+
+    points = []
+    for config in configurations:
+        runs = tuple(run_benchmark(replace(config, seed=seed)) for seed in seeds)
+        adaptive = tuple(run.summary.adaptive_delivery_ratio for run in runs)
+        baseline = tuple(run.summary.baseline_delivery_ratio for run in runs)
+        points.append(BenchmarkSweepPoint(
+            config=config,
+            runs=runs,
+            mean_adaptive_delivery_ratio=mean(adaptive),
+            stdev_adaptive_delivery_ratio=stdev(adaptive) if len(adaptive) > 1 else 0.0,
+            mean_baseline_delivery_ratio=mean(baseline),
+            stdev_baseline_delivery_ratio=stdev(baseline) if len(baseline) > 1 else 0.0,
+            mean_recovered_deliveries=mean(
+                run.summary.recovered_deliveries for run in runs
+            ),
+            mean_route_changes=mean(run.route_changes for run in runs),
+        ))
+    return BenchmarkSweepReport(tuple(seeds), tuple(points))
+
+
+def benchmark_sweep_to_json(report: BenchmarkSweepReport) -> str:
+    """Serialize all sweep configurations, seeds, and aggregate metrics."""
+    payload = {
+        "seeds": list(report.seeds),
+        "points": [
+            {
+                "configuration": asdict(point.config),
+                "aggregate": {
+                    "mean_adaptive_delivery_ratio": point.mean_adaptive_delivery_ratio,
+                    "stdev_adaptive_delivery_ratio": point.stdev_adaptive_delivery_ratio,
+                    "mean_baseline_delivery_ratio": point.mean_baseline_delivery_ratio,
+                    "stdev_baseline_delivery_ratio": point.stdev_baseline_delivery_ratio,
+                    "mean_recovered_deliveries": point.mean_recovered_deliveries,
+                    "mean_route_changes": point.mean_route_changes,
+                },
+                "runs": [
+                    {
+                        "seed": run.config.seed,
+                        "adaptive_delivery_ratio": run.summary.adaptive_delivery_ratio,
+                        "baseline_delivery_ratio": run.summary.baseline_delivery_ratio,
+                        "recovered_deliveries": run.summary.recovered_deliveries,
+                        "route_changes": run.route_changes,
+                    }
+                    for run in point.runs
+                ],
+            }
+            for point in report.points
+        ],
+    }
+    return json.dumps(payload, indent=2, sort_keys=True)
 
 
 def benchmark_to_json(report: BenchmarkReport) -> str:
