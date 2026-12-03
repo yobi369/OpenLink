@@ -36,6 +36,29 @@ Both strategies use the same topology, link metrics, and failure scenario. This 
 
 JSON and CSV serializers expose the scenario-level records for independent analysis. The benchmark API returns text; it does not write files or access external systems.
 
+## Repeated-seed evaluation sweeps
+
+`run_benchmark_sweep` runs each supplied network/failure configuration over the same explicit set of unique seeds. This supports controlled experiments that vary network size, extra-link density, scenario count, or failures per scenario while retaining a repeatable trial set. The sweep report preserves seed-level delivery ratios, recovered-delivery counts, and route-change counts alongside per-configuration means and sample standard deviations.
+
+The standard deviation describes variation between the selected seeded runs. It is not a confidence interval, does not correct for dependence between scenarios within one run, and does not establish statistical significance. Compare configurations using the same seed set and scenario count where possible. Keep raw seed-level outputs with any published aggregate.
+
+Example:
+
+```python
+from openlink import BenchmarkConfig, run_benchmark_sweep, benchmark_sweep_to_json
+
+configs = (
+    BenchmarkConfig(node_count=8, extra_link_count=3, scenario_count=50,
+                    failures_per_scenario=1),
+    BenchmarkConfig(node_count=12, extra_link_count=6, scenario_count=50,
+                    failures_per_scenario=2),
+    BenchmarkConfig(node_count=16, extra_link_count=10, scenario_count=50,
+                    failures_per_scenario=3),
+)
+report = run_benchmark_sweep(configs, seeds=(101, 202, 303, 404, 505))
+print(benchmark_sweep_to_json(report))
+```
+
 ## Reproducibility
 
 A fixed BenchmarkConfig produces the same generated topology, failure scenarios, result sequence, and serialized output under the same supported Python behavior. Record the complete configuration and seed alongside any reported result. Do not compare results produced with different configurations as if they were controlled trials.
@@ -47,6 +70,6 @@ A fixed BenchmarkConfig produces the same generated topology, failure scenarios,
 - The simulator currently models a single message-delivery decision per scenario; it does not model queues, congestion, packet-level behavior, retransmission timers, or traffic load.
 - Node failure is modeled by disabling incident links; there is no process, power, or physical-device model.
 - The adaptive strategy is the same deterministic shortest-latency algorithm already in OpenLink, not a new routing protocol.
-- No statistical confidence intervals, live-device experiments, security claims, or field validation are provided by this milestone.
+- No confidence intervals, hypothesis tests, live-device experiments, security claims, or field validation are provided by this milestone. Repeated-seed standard deviations are descriptive only.
 
 Future research should add workload/traffic models, multiple routing strategies, repeated trials across topology families, confidence intervals, and a separately reviewed real-network validation plan before making operational performance claims.
