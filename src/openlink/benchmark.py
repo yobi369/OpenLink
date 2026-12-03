@@ -255,7 +255,7 @@ def benchmark_to_csv(report: BenchmarkReport) -> str:
         "scenario_index", "failed_links", "failed_nodes", "baseline_delivered",
         "adaptive_delivered", "baseline_route", "adaptive_route", "recovery_steps",
     )
-    writer = csv.DictWriter(output, fieldnames=fields, lineterminator="\\n")
+    writer = csv.DictWriter(output, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for index, result in enumerate(report.results):
         writer.writerow({
