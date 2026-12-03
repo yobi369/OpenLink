@@ -12,16 +12,17 @@ Can a federated communication engine preserve authenticated message delivery acr
 
 ## Initial research scope
 
-The first implementation focuses on a reproducible, deterministic network simulator and a small set of measurable behaviours:
+The implementation focuses on a reproducible, deterministic network simulator:
 
 1. Model nodes, links, network domains, and link state.
 2. Compute routes using explicit, inspectable link metrics.
 3. Deliver messages over available paths.
 4. Detect path failure and recompute a route.
-5. Record delivery, route changes, and recovery metrics.
-6. Test adversarial and failure scenarios without touching real networks.
+5. Model bounded FIFO queues, store-and-forward relaying, shared per-tick link budgets, retries, and expiry.
+6. Compare adaptive routing and fixed-route baselines across seeded synthetic topologies.
+7. Test failure and traffic scenarios without touching real networks.
 
-Later research may investigate store-and-forward delivery, federated gateways, authenticated relays, cryptographic agility, and AI-assisted anomaly detection. These are roadmap items, not current capabilities.
+Future research may investigate fragmentation, alternative queue schedulers, federated gateways, authenticated relays, cryptographic agility, and AI-assisted anomaly detection. These are roadmap items, not current capabilities.
 
 ## Research principles
 
@@ -34,15 +35,15 @@ Later research may investigate store-and-forward delivery, federated gateways, a
 
 ## Current status
 
-**Stage:** Deterministic simulator, resilience experiments, repeated-seed evaluation sweeps, and three synthetic topology families.
+**Stage:** Deterministic topology and routing simulator, failure experiments, repeated-seed benchmark sweeps, three synthetic topology families, and a first bounded traffic-workload model.
 
-OpenLink can generate connected synthetic ring, hub-and-spoke, and random-tree topologies with seeded additional links, inject reproducible link/node failures, and compare adaptive shortest-latency routing with an original fixed-route baseline. Benchmark reports include delivery ratios, recovered deliveries, route changes, and per-scenario outcomes, with JSON and CSV serialization. A repeated-seed sweep API evaluates multiple network/failure configurations across a shared seed set and reports per-configuration means and between-run sample standard deviations while preserving seed-level results. A recovery step is one deterministic route recomputation, not a wall-clock measurement. Results remain simulated; no live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
+The benchmark engine generates connected synthetic ring, hub-and-spoke, and random-tree topologies, injects reproducible link/node failures, and compares adaptive shortest-latency routing with a fixed-route baseline. The traffic engine accepts ordered message workloads, enforces per-node FIFO queue capacity, applies shared per-tick link byte budgets, retries blocked messages, and expires messages at a configured simulation horizon. Transfers are atomic; fragmentation and packet-level protocol behaviour are not modelled. Simulation steps are not wall-clock network measurements. No live-device discovery, radio transmission, internet gateway, production cryptography, or global connectivity is implemented.
 
 ## Planned development gates
 
 1. Research specification, prior-art review, and threat model.
-2. Deterministic topology and routing simulator.
-3. Message delivery, link failure, and recovery experiments.
+2. Deterministic topology, routing, and bounded traffic simulation.
+3. Comparative workload and queue-scheduler experiments.
 4. Federated-domain trust and secure relay design.
 5. Cryptographic agility prototype using reviewed libraries and standards.
 6. Comparative benchmarks, security evaluation, and field-validation plan.
