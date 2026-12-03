@@ -63,3 +63,25 @@ def test_unknown_topology_family_is_rejected(family: str) -> None:
 def test_topology_family_specific_extra_link_limit_is_enforced() -> None:
     with pytest.raises(ValueError, match="extra_link_count"):
         BenchmarkConfig(node_count=5, extra_link_count=7, topology_family="hub_spoke")
+
+
+def test_failure_event_limit_uses_selected_backbone_edge_count() -> None:
+    # Hub-and-spoke has n-1 backbone links and n-2 eligible node failures.
+    # With no extra links, this is the exact number of distinct events.
+    config = BenchmarkConfig(
+        node_count=5,
+        extra_link_count=0,
+        scenario_count=2,
+        failures_per_scenario=7,
+        topology_family="hub_spoke",
+    )
+    topology = generate_topology(config)
+    assert len(topology.links) == 4
+    with pytest.raises(ValueError, match="failures_per_scenario"):
+        BenchmarkConfig(
+            node_count=5,
+            extra_link_count=0,
+            scenario_count=2,
+            failures_per_scenario=8,
+            topology_family="hub_spoke",
+        )
