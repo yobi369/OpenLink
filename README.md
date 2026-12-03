@@ -37,11 +37,11 @@ The packet engine is a discrete-time research abstraction. It models MTU-bounded
 
 ## Current status
 
-**Stage:** Deterministic topology and routing, seeded failure experiments, repeated-seed benchmark sweeps, three synthetic topology families, bounded message traffic, and an MTU-aware packet/failure simulation engine.
+**Stage:** Deterministic topology and routing, seeded failure experiments, three synthetic topology families, bounded message traffic, an MTU-aware packet/failure simulation engine, and repeated-seed packet resilience benchmarks.
 
 The packet engine supports payload fragmentation under a configured MTU, packet-level serialization and reassembly, scheduled link availability/bandwidth/loss changes, preserved partial serialization across outages, timeout-based retransmission, bounded packet queues, and fixed-versus-adaptive route comparison. Reports include packet delivery, queue depth by step, retransmission bytes, and simulated recovery steps. All counters are discrete simulation measurements, not wall-clock network measurements.
 
-No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
+The packet benchmark suite runs concurrent message workloads across ring, hub-and-spoke, and random-tree topologies, with repeated seeds and identical adaptive/fixed-route inputs. It aggregates delivery rate, retransmission bytes, peak queue depth, and adaptive-only recovered messages while retaining raw per-seed outcomes. These are synthetic, discrete-time experiments: no live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 

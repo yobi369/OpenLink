@@ -101,3 +101,47 @@ A fixed BenchmarkConfig produces the same generated topology, failure scenarios,
 - No confidence intervals, hypothesis tests, live-device experiments, security claims, or field validation are provided by this milestone. Repeated-seed standard deviations are descriptive only.
 
 Future research should add workload/traffic models, multiple routing strategies, repeated trials across topology families, confidence intervals, and a separately reviewed real-network validation plan before making operational performance claims.
+
+
+## Packet-level resilience benchmark sweeps
+
+The packet benchmark API exercises the time-varying engine with concurrent messages, MTU-bounded packetization, bounded queues, outages, bandwidth reductions/restoration, and deterministic packet-loss bursts. Each trial constructs one topology and uses the exact same generated messages, event schedule, packet settings, and seed for both strategies.
+
+Use `PacketBenchmarkConfig`, `run_packet_benchmark_sweep`, and `packet_benchmark_to_json`:
+
+```python
+from openlink import (
+    PacketBenchmarkConfig,
+    packet_benchmark_to_json,
+    run_packet_benchmark_sweep,
+)
+
+configs = tuple(
+    PacketBenchmarkConfig(
+        node_count=size,
+        extra_link_count=links,
+        topology_family=family,
+        message_count=12,
+        payload_bytes=1800,
+        event_link_count=3,
+        mtu_bytes=600,
+        max_steps=100,
+    )
+    for family, size, links in (
+        ("ring", 12, 6),
+        ("hub_spoke", 24, 8),
+        ("random_tree", 36, 12),
+    )
+)
+report = run_packet_benchmark_sweep(
+    configs,
+    seeds=(101, 202, 303, 404, 505),
+)
+print(packet_benchmark_to_json(report))
+```
+
+The report retains each seed-level result and aggregates adaptive/fixed delivery rates, sample standard deviations, retransmission bytes, peak queue depth, and messages delivered only by the adaptive strategy. The same explicit seed set is used for every configuration. The JSON output is suitable for independent analysis and archival.
+
+Generated events apply a deterministic outage, degraded bandwidth, restoration at reduced bandwidth, then a short packet-loss burst and loss reset on each selected link. This is a controlled stress profile, not a statistical model of any measured access network. The fixed strategy follows the initially selected route; adaptive routing recomputes the next hop using current simulated link state. The benchmark therefore measures this simulator's route-selection policy under the generated conditions, not a comparison with a deployed routing protocol.
+
+Repeated-seed standard deviations are descriptive. They are not confidence intervals or significance tests. Do not infer real-network performance from these results. Preserve the raw JSON, configurations, and seeds when reporting results.
