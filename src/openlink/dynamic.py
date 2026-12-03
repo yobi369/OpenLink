@@ -227,7 +227,7 @@ def run_packet_workload(
                             mid, "delivered", step, packet_totals[mid],
                             len(delivered_packets[mid]), retransmissions[mid],
                             transmitted[mid], waits[mid],
-                            (step - first_blocked[mid]) if first_blocked[mid] is not None
+                            (first_resumed[mid] - first_blocked[mid]) if first_blocked[mid] is not None
                             and first_resumed[mid] is not None else None)
                     continue
 
