@@ -32,8 +32,11 @@ Each result reports:
   delivered-ID set (0 or 1)
 
 A successful delivery adds its message ID to the returned immutable deduplication set.
-This is experiment-local state, not a persistent or cryptographically protected
-exactly-once guarantee.
+Use `summarize_federation_recovery` to aggregate delivery rate, mean recovery time
+for delivered trials that experienced a failure, total retries, route changes, and
+duplicate suppressions across a non-empty tuple of independent results. This is
+experiment-local state, not a persistent or cryptographically protected exactly-once
+guarantee.
 
 ## Reproducibility and limits
 Failure schedules are explicit, ordered tuples; identical topology, policy, message,
