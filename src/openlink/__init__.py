@@ -41,7 +41,7 @@ from .relay import (
     relay_federated_message,
 )
 from .security import (
-    EventAuthenticationError, SignedEventSchedule, sign_event_schedule,
+    EventAuthenticationError, SignedEventSchedule, authorize_event_schedule, sign_event_schedule,
     verify_event_schedule,
 )
 from .simulator import deliver_message
@@ -61,7 +61,7 @@ __all__ = [
     "run_authenticated_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
     "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
-    "EventAuthenticationError", "SignedEventSchedule", "sign_event_schedule",
+    "EventAuthenticationError", "SignedEventSchedule", "authorize_event_schedule", "sign_event_schedule",
     "verify_event_schedule",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
     "FailureScenario", "FederationFailureEvent", "FederationRecoveryResult",
