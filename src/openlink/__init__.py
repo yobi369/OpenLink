@@ -26,6 +26,10 @@ from .packet_benchmark import (
     packet_benchmark_to_json, run_packet_benchmark, run_packet_benchmark_sweep,
 )
 from .models import DeliveryRecord, Link, Message, Node, Route
+from .relay import (
+    DeliveryReceipt, FederatedMessage, FederatedRelayResult, RelayHopTrace,
+    relay_federated_message,
+)
 from .simulator import deliver_message
 from .topology import NetworkTopology, NoRouteError
 from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_traffic_workload
@@ -34,7 +38,8 @@ __all__ = [
     "ActiveRouteConfig", "ActiveRouteReport", "ActiveRouteTrial",
     "active_route_report_to_json", "run_active_route_sweep", "run_active_route_trial",
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
-    "DeliveryRecord", "ExperimentResult", "ExperimentSummary", "FailureScenario",
+    "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
+    "FailureScenario", "FederatedMessage", "FederatedRelayResult", "RelayHopTrace",
     "FederationDecision", "FederationDomain", "FederationRegistry", "PeeringAgreement",
     "Link", "LinkEvent", "Message", "NetworkTopology", "Node", "NoRouteError",
     "PacketBenchmarkConfig", "PacketBenchmarkPoint", "PacketBenchmarkReport",
@@ -44,9 +49,9 @@ __all__ = [
     "deliver_message", "generate_scenarios", "generate_topology", "run_benchmark",
     "run_benchmark_sweep", "run_experiment", "run_experiments",
     "generate_packet_events", "generate_packet_workload", "packet_benchmark_to_json",
-    "run_packet_benchmark", "run_packet_benchmark_sweep",
+    "run_packet_benchmark", "run_packet_benchmark_sweep", "relay_federated_message",
     "run_packet_workload", "run_strategy_comparison", "run_traffic_workload",
     "select_federated_route",
 ]
 
-__version__ = "0.9.0"
+__version__ = "0.10.0"
