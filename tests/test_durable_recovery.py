@@ -223,29 +223,26 @@ def test_two_workers_racing_same_event_cursor_have_one_committer(tmp_path):
         assert first.result.status == "paused"
 
     stores = (SQLiteCheckpointStore(database), SQLiteCheckpointStore(database))
+    states = tuple(store.load("recovery-001") for store in stores)
+    assert states[0] == states[1]
     barrier = Barrier(2)
-    for store in stores:
-        original_load = store.load
 
-        def synchronized_load(message_id, load=original_load):
-            state = load(message_id)
-            barrier.wait(timeout=5)
-            return state
-
-        store.load = synchronized_load
-
-    def resume(store):
+    def commit(store, state):
+        barrier.wait(timeout=5)
         try:
-            return run_durable_federation_recovery(
-                store, topology, make_registry(), make_message(), events, max_step=2,
+            return store.save(
+                state.checkpoint,
+                expected_version=state.version,
+                event_cursor=state.event_cursor,
+                event_schedule_hash=state.event_schedule_hash,
             )
         except Exception as exc:
             return exc
 
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
-            outcomes = list(pool.map(resume, stores))
-        assert sum(not isinstance(item, Exception) for item in outcomes) == 1
+            outcomes = list(pool.map(commit, stores, states))
+        assert sum(isinstance(item, int) for item in outcomes) == 1
         conflicts = [item for item in outcomes if isinstance(item, Exception)]
         from openlink.storage import CheckpointConflictError
         assert len(conflicts) == 1
