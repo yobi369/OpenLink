@@ -9,6 +9,9 @@ from .benchmark import (
     benchmark_sweep_to_json, benchmark_to_csv, benchmark_to_json,
     generate_scenarios, generate_topology, run_benchmark, run_benchmark_sweep,
 )
+from .durable_recovery import (
+    DurableRecoveryOutcome, event_schedule_digest, run_durable_federation_recovery,
+)
 from .dynamic import (
     LinkEvent, PacketConfig, PacketMessageResult, PacketTrafficReport,
     run_packet_workload, run_strategy_comparison,
@@ -47,6 +50,7 @@ __all__ = [
     "active_route_report_to_json", "run_active_route_sweep", "run_active_route_trial",
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
     "CheckpointConflictError", "CorruptCheckpointError", "DuplicateDeliveryError",
+    "DurableRecoveryOutcome", "event_schedule_digest", "run_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
     "FailureScenario", "FederationFailureEvent", "FederationRecoveryResult",
