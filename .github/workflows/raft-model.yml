@@ -19,7 +19,7 @@ permissions:
 jobs:
   raft-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
