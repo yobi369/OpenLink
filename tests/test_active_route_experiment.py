@@ -13,11 +13,12 @@ def test_active_route_failure_reroutes_before_fixed_route_recovers() -> None:
         node_count=4, extra_link_count=1, topology_family="ring",
         message_count=1, payload_bytes=100, outage_end_step=8, max_steps=20,
     )
-    trial = next(
-        (run_active_route_trial(config, seed) for seed in range(1, 30)
-         if run_active_route_trial(config, seed).status == "completed"),
-        None,
-    )
+    trial = None
+    for seed in range(1, 30):
+        candidate = run_active_route_trial(config, seed)
+        if candidate.status == "completed":
+            trial = candidate
+            break
     assert trial is not None
     assert trial.failed_link is not None
     assert trial.initial_route != trial.alternate_route
@@ -33,18 +34,11 @@ def test_sweep_records_skipped_seeds_and_serializes_raw_outcomes(family: str) ->
         node_count=8, extra_link_count=3, topology_family=family,
         message_count=2, payload_bytes=100, outage_end_step=8, max_steps=20,
     )
-    report = None
-    for seeds in ((11, 22, 33, 44, 55, 66, 77, 88, 99, 111),):
-        try:
-            report = run_active_route_sweep(config, seeds)
-        except ValueError as exc:
-            if "no seed produced" not in str(exc):
-                raise
-    if report is not None:
-        payload = json.loads(active_route_report_to_json(report))
-        assert payload["summary"]["attempted_trials"] == 10
-        assert len(payload["trials"]) == 10
-        assert payload["summary"]["eligible_trials"] >= 1
+    report = run_active_route_sweep(config, (11, 22, 33, 44, 55, 66, 77, 88, 99, 111))
+    payload = json.loads(active_route_report_to_json(report))
+    assert payload["summary"]["attempted_trials"] == 10
+    assert len(payload["trials"]) == 10
+    assert payload["summary"]["eligible_trials"] >= 0
 
 
 def test_sweep_rejects_empty_or_duplicate_seeds() -> None:
