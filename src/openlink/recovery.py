@@ -1,13 +1,15 @@
-"""Deterministic recovery of in-flight federated messages under policy and domain failures.
+"""Deterministic recovery of in-flight federated messages under domain failures.
 
-This is an in-memory discrete-time simulation. Relay checkpoints are explicit return
-state; they are not durable storage across process restarts.
+This is an in-memory discrete-time simulation. Checkpoints explicitly retain relay
+progress and the simulated policy/link snapshot; they are not durable disk storage.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from .federation import FederationRegistry, select_federated_route
+from .federation import (
+    FederationDomain, FederationRegistry, PeeringAgreement, select_federated_route,
+)
 from .relay import FederatedMessage, RelayHopTrace
 from .topology import NetworkTopology
 
@@ -45,7 +47,7 @@ class FederationFailureEvent:
 
 @dataclass(frozen=True, slots=True)
 class RecoveryCheckpoint:
-    """Immutable in-memory progress that can be supplied to a later recovery call."""
+    """Immutable relay progress and simulated network state for a later call."""
 
     message_id: str
     current_node: str
@@ -56,6 +58,9 @@ class RecoveryCheckpoint:
     route_changes: int
     last_route: tuple[str, ...] | None
     last_step: int
+    domains: tuple[FederationDomain, ...]
+    agreements: tuple[PeeringAgreement, ...]
+    link_states: tuple[tuple[str, str, bool], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +80,27 @@ class FederationRecoveryResult:
     seen_message_ids: frozenset[str]
 
 
+def _snapshot(
+    message_id: str,
+    current_node: str,
+    completed: list[str],
+    trace: list[RelayHopTrace],
+    first_failure: int | None,
+    retries: int,
+    route_changes: int,
+    last_route: tuple[str, ...] | None,
+    last_step: int,
+    topology: NetworkTopology,
+    registry: FederationRegistry,
+) -> RecoveryCheckpoint:
+    return RecoveryCheckpoint(
+        message_id, current_node, tuple(completed), tuple(trace), first_failure,
+        retries, route_changes, last_route, last_step, registry.domains,
+        registry.agreements,
+        tuple((link.left, link.right, link.available) for link in topology.links),
+    )
+
+
 def _apply_event(
     topology: NetworkTopology,
     registry: FederationRegistry,
@@ -82,28 +108,29 @@ def _apply_event(
 ) -> FederationRegistry:
     if event.event_type in {"domain_down", "domain_up"}:
         enabled = event.event_type == "domain_up"
-        found = False
-        domains = []
-        for domain in registry.domains:
-            if domain.domain_id == event.target:
-                domains.append(replace(domain, enabled=enabled))
-                found = True
-            else:
-                domains.append(domain)
-        if not found:
+        if event.target not in {domain.domain_id for domain in registry.domains}:
             raise KeyError(f"unknown event domain: {event.target}")
-        return replace(registry, domains=tuple(domains))
+        return replace(
+            registry,
+            domains=tuple(
+                replace(domain, enabled=enabled) if domain.domain_id == event.target else domain
+                for domain in registry.domains
+            ),
+        )
 
     if event.event_type in {"peering_withdraw", "peering_restore"}:
         agreement = registry.agreement(event.target, event.peer or "")
         if agreement is None:
             raise KeyError(f"unknown peering agreement: {event.target} <-> {event.peer}")
         enabled = event.event_type == "peering_restore"
-        agreements = tuple(
-            replace(item, enabled=enabled) if item.domain_pair == agreement.domain_pair else item
-            for item in registry.agreements
+        return replace(
+            registry,
+            agreements=tuple(
+                replace(item, enabled=enabled)
+                if item.domain_pair == agreement.domain_pair else item
+                for item in registry.agreements
+            ),
         )
-        return replace(registry, agreements=agreements)
 
     topology.set_link_available(
         event.target, event.peer or "", event.event_type == "link_up"
@@ -115,33 +142,69 @@ def run_federation_recovery(
     topology: NetworkTopology,
     registry: FederationRegistry,
     message: FederatedMessage,
-    events: tuple[FederationFailureEvent, ...],
+    events: tuple[FederationFailureEvent, ...] = (),
     seen_message_ids: frozenset[str] = frozenset(),
     checkpoint: RecoveryCheckpoint | None = None,
+    max_step: int | None = None,
 ) -> FederationRecoveryResult:
     """Advance a message one hop per tick, retaining completed-hop checkpoints.
 
-    Events are applied before forwarding at their scheduled step. When a route
-    disappears, the next attempt starts at the last successfully reached node;
-    completed hops are never replayed. Expiry is exclusive.
+    Events are applied before forwarding at their scheduled step. A paused run
+    returns a checkpoint that can be resumed with the same topology/registry
+    inputs; the checkpoint's saved state is authoritative. Expiry is exclusive.
     """
-    if not isinstance(events, tuple):
-        raise TypeError("events must be a tuple")
+    if not isinstance(events, tuple) or any(
+        not isinstance(item, FederationFailureEvent) for item in events
+    ):
+        raise TypeError("events must be a tuple of FederationFailureEvent values")
     if tuple(sorted(events, key=lambda item: item.step)) != events:
         raise ValueError("events must be ordered by non-decreasing step")
     if not isinstance(seen_message_ids, frozenset):
         raise TypeError("seen_message_ids must be a frozenset")
     if any(not isinstance(item, str) or not item.strip() for item in seen_message_ids):
         raise ValueError("seen_message_ids must contain non-empty strings")
+    if max_step is not None and (
+        isinstance(max_step, bool) or not isinstance(max_step, int) or max_step < 0
+    ):
+        raise ValueError("max_step must be a non-negative integer")
+
+    active_topology = topology.copy()
     if checkpoint is None:
-        checkpoint = RecoveryCheckpoint(
-            message.message_id, message.source, (message.source,), (), None, 0, 0, None,
-            message.created_step - 1,
+        active_registry = registry
+        current_node = message.source
+        completed = [message.source]
+        trace: list[RelayHopTrace] = []
+        first_failure = None
+        retries = 0
+        route_changes = 0
+        last_route = None
+        last_step = message.created_step - 1
+    else:
+        if checkpoint.message_id != message.message_id:
+            raise ValueError("checkpoint message_id does not match message")
+        if checkpoint.current_node not in {node.node_id for node in topology.nodes}:
+            raise ValueError("checkpoint current_node is not in topology")
+        active_registry = FederationRegistry(checkpoint.domains, checkpoint.agreements)
+        for left, right, available in checkpoint.link_states:
+            active_topology.set_link_available(left, right, available)
+        current_node = checkpoint.current_node
+        completed = list(checkpoint.completed_nodes)
+        trace = list(checkpoint.hop_trace)
+        first_failure = checkpoint.first_failure_step
+        retries = checkpoint.retry_count
+        route_changes = checkpoint.route_changes
+        last_route = checkpoint.last_route
+        last_step = checkpoint.last_step
+
+    start_step = max(message.created_step, last_step + 1)
+    if events and events[0].step < start_step:
+        raise ValueError("resumed events must not precede the checkpoint's next step")
+
+    def build_checkpoint(step: int) -> RecoveryCheckpoint:
+        return _snapshot(
+            message.message_id, current_node, completed, trace, first_failure,
+            retries, route_changes, last_route, step, active_topology, active_registry,
         )
-    elif checkpoint.message_id != message.message_id:
-        raise ValueError("checkpoint message_id does not match message")
-    elif checkpoint.current_node not in {node.node_id for node in topology.nodes}:
-        raise ValueError("checkpoint current_node is not in topology")
 
     def result(status: str, reason: str, delivered_step: int | None,
                state: RecoveryCheckpoint, seen: frozenset[str]) -> FederationRecoveryResult:
@@ -156,29 +219,20 @@ def run_federation_recovery(
         )
 
     if message.message_id in seen_message_ids:
+        state = build_checkpoint(last_step)
         return result("duplicate", "message ID has already been delivered", None,
-                      checkpoint, seen_message_ids)
-    if checkpoint.current_node == message.destination:
-        return result("delivered", "message was already at its destination", checkpoint.last_step,
-                      checkpoint, seen_message_ids | {message.message_id})
+                      state, seen_message_ids)
+    if current_node == message.destination:
+        state = build_checkpoint(last_step)
+        return result("delivered", "message was already at its destination", last_step,
+                      state, seen_message_ids | {message.message_id})
 
-    active_topology = topology.copy()
-    active_registry = registry
-    current = checkpoint
+    stop_step = min(message.expires_at_step, max_step if max_step is not None
+                    else message.expires_at_step)
     event_index = 0
-    trace = list(current.hop_trace)
-    completed = list(current.completed_nodes)
-    current_node = current.current_node
-    first_failure = current.first_failure_step
-    retries = current.retry_count
-    route_changes = current.route_changes
-    last_route = current.last_route
-
-    start_step = max(message.created_step, current.last_step + 1)
-    for step in range(start_step, message.expires_at_step):
+    for step in range(start_step, stop_step):
         while event_index < len(events) and events[event_index].step == step:
-            event = events[event_index]
-            active_registry = _apply_event(active_topology, active_registry, event)
+            active_registry = _apply_event(active_topology, active_registry, events[event_index])
             if first_failure is None:
                 first_failure = step
             event_index += 1
@@ -217,22 +271,19 @@ def run_federation_recovery(
         ))
         current_node = next_node
         completed.append(current_node)
-        current = RecoveryCheckpoint(
-            message.message_id, current_node, tuple(completed), tuple(trace), first_failure,
-            retries, route_changes, last_route, step,
-        )
         if current_node == message.destination:
+            state = build_checkpoint(step)
             return result(
                 "delivered", "message delivered after policy-checked recovery", step,
-                current, seen_message_ids | {message.message_id},
+                state, seen_message_ids | {message.message_id},
             )
 
-    final_checkpoint = RecoveryCheckpoint(
-        message.message_id, current_node, tuple(completed), tuple(trace), first_failure,
-        retries, route_changes, last_route, min(message.expires_at_step - 1,
-        max(current.last_step, start_step - 1)),
-    )
+    processed_through = stop_step - 1
+    state = build_checkpoint(processed_through)
+    if stop_step < message.expires_at_step:
+        return result("paused", "simulation paused with relay progress checkpointed",
+                      None, state, seen_message_ids)
     return result(
         "expired", "message expired before a policy-approved route completed", None,
-        final_checkpoint, seen_message_ids,
+        state, seen_message_ids,
     )
