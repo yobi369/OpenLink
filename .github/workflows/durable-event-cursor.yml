@@ -5,7 +5,14 @@ on:
     paths:
       - "src/openlink/durable_recovery.py"
       - "src/openlink/storage.py"
+      - "src/openlink/outbox.py"
+      - "src/openlink/security.py"
+      - "src/openlink/durable_recovery.py"
       - "tests/test_durable_recovery.py"
+      - "tests/test_security.py"
+      - "tests/test_authenticated_recovery.py"
+      - "tests/test_storage_hardening.py"
+      - "tests/test_outbox.py"
       - ".github/workflows/durable-event-cursor.yml"
 
 permissions:
