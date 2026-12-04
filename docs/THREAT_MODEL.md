@@ -16,6 +16,8 @@ corruption, stale workers, and network partitions.
 ## Implemented controls in this branch
 
 - Ed25519 signatures over canonical event schedules.
+- Producer resource-scope authorization for every event target and peer.
+- AES-256-GCM outbox payload protection with message/destination associated data.
 - Explicit trusted public-key mapping and validity windows.
 - Persistent monotonic event-producer sequence checks in SQLite.
 - SHA-256 schedule identity bound to durable checkpoints.
@@ -28,7 +30,7 @@ corruption, stale workers, and network partitions.
 - Domain-scoped authorization of each signed event and agreement.
 - Key provisioning, rotation, revocation, secure storage, and recovery.
 - Mutual peer authentication and end-to-end message encryption/integrity.
-- Replicated consensus across independently hosted nodes and durable quorum state.
+- Networked consensus across independently hosted nodes, authenticated transport, membership management, and durable quorum operation.
 - Receiver-side atomic idempotency for external effects.
 - Filesystem/device-specific power-loss and restore validation.
 - Rate limits, quotas, abuse controls, audit integrity, monitoring and incident response.
