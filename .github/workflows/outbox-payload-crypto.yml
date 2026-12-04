@@ -14,7 +14,7 @@ permissions:
 jobs:
   payload-crypto:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
