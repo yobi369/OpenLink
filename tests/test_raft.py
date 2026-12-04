@@ -1,6 +1,6 @@
 import pytest
 
-from openlink.raft import NoQuorumError, RaftCluster
+from openlink.raft import NoQuorumError, RaftCluster, RaftStorageCorruptionError
 
 
 def cluster():
@@ -116,5 +116,5 @@ def test_persisted_raft_state_rejects_commit_index_beyond_log(tmp_path):
     connection.execute("UPDATE raft_state SET commit_index=9 WHERE singleton=1")
     connection.commit()
     connection.close()
-    with pytest.raises(Exception, match="persisted Raft"):
+    with pytest.raises(RaftStorageCorruptionError, match="persisted Raft"):
         RaftCluster(("n1", "n2", "n3"), storage_paths=paths)
