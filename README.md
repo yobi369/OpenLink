@@ -26,6 +26,9 @@ The implementation focuses on reproducible, deterministic network simulation:
 10. Simulate federation peering withdrawal, domain outages, resumable relay checkpoints, and policy-checked recovery.
 11. Persist payload-free recovery checkpoints and local deduplication receipts in SQLite, with transactional version checks.
 12. Resume durable recovery from an automatically managed event cursor bound to a SHA-256 digest of the complete immutable event schedule.
+13. Authenticate event schedules with Ed25519 producer signatures, validity windows, and durable monotonic producer sequence checks.
+14. Commit protected delivery payloads to a SQLite transactional outbox alongside the terminal checkpoint and local deduplication receipt.
+15. Dispatch outbox records with leases and stable receiver idempotency keys; use WAL mode and FULL synchronous commits.
 
 The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
@@ -44,9 +47,9 @@ The packet engine is a discrete-time research abstraction, not a complete wire-c
 
 The federation layer models independently administered domains, bilateral peering approvals, enabled/disabled state, message-size limits, and policy-constrained route selection. The relay layer forwards a message envelope across the selected route, records payload-free hop and boundary decisions, rejects expired or previously delivered message IDs, and returns an in-memory delivery receipt.
 
-**Important security limitation:** operator IDs and peering approvals are simulation policy inputs, not cryptographic proof of identity or consent. Delivery receipts are not signed. The relay does not implement peer authentication, signed agreements, encryption, integrity protection, or production key management.
+**Important security limitation:** Ed25519 authenticates signed event schedules against explicitly configured trusted public keys; it does not prove that a producer is authorized to change every target domain. Operator IDs and peering approvals remain simulation policy inputs, not signed federation agreements. The relay itself does not yet implement mutual peer authentication, end-to-end message encryption, or production key management.
 
-The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable recovery coordinator accepts the complete event schedule on every restart, binds it to a SHA-256 digest, validates the next-unapplied event cursor, and atomically persists cursor progress with checkpoint metadata and final deduplication receipts. It does not provide distributed consensus, replicated durability, or an exactly-once guarantee for external side effects. The synchronous relay API remains a stable-snapshot baseline.
+The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable coordinator accepts a complete event schedule, validates its digest and cursor, and can require an Ed25519 signature plus a persistent producer sequence to prevent forged or replayed schedules. SQLite uses WAL and FULL synchronous commits. A protected payload can be placed in a transactional outbox with the final checkpoint and receipt; the dispatcher retries with a stable idempotency key, requiring the receiver to deduplicate atomically. These are single-host persistence and at-least-once handoff guarantees—not multi-host consensus or exactly-once external effects. Abrupt process-exit tests do not prove physical power-loss behavior.
 
 The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
