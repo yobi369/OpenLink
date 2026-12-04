@@ -1,44 +1,32 @@
 # Durable event-cursor recovery
 
-## Problem addressed
+## Cursor integrity
 
-The low-level recovery simulator accepts a caller-provided tuple of events. The
-SQLite store previously persisted an integer event cursor, but did not bind that
-cursor to the event schedule or make the recovery engine consume it. Callers had
-to slice the schedule manually, creating a risk of replaying or skipping events.
+`run_durable_federation_recovery` accepts the complete, ordered event schedule
+on every invocation. A canonical SHA-256 digest binds the schedule to the
+checkpoint; the next-unapplied event index is persisted with checkpoint progress.
+Same-step events are consumed as a group. Altered schedules and inconsistent
+cursors are rejected.
 
-## Cursor-aware orchestration
+## Producer authentication and replay protection
 
-`run_durable_federation_recovery` accepts the complete, ordered, immutable event
-schedule on every invocation. It computes a canonical SHA-256 digest over every
-event's step, type, target, and peer. The digest and next-unapplied event index
-are stored atomically with the checkpoint.
+`SignedEventSchedule` signs the canonical schedule envelope using Ed25519.
+The envelope includes producer ID, monotonically increasing sequence, issue
+time, expiry, and ordered events. The verifier checks an explicitly configured
+trusted public key, signature, and validity window. The SQLite store remembers
+the highest accepted sequence per producer. Repeating the exact same sequence
+and digest is allowed for crash recovery; an older sequence or same-sequence
+different content is rejected.
 
-On restart the coordinator:
-1. Loads the checkpoint, version, event cursor, and schedule digest.
-2. Rejects a changed schedule or a cursor inconsistent with checkpoint progress.
-3. Passes only the unapplied suffix to the deterministic recovery engine.
-4. Counts every event at or before the committed simulation step, including
-   multiple events scheduled for the same step.
-5. Atomically saves the new checkpoint, cursor, schedule digest, and—on delivery—
-   the deduplication receipt.
+This authenticates the origin of the schedule relative to the configured key.
+It does not prove that the producer is authorized to modify a particular domain.
+Key distribution, rotation, revocation, hardware protection, signed peering
+agreements, and operator authorization remain separate controls. The sequence
+store is local to one SQLite database and therefore is not globally replay-safe
+across independent replicas.
 
-The store migrates older SQLite databases by adding a nullable schedule-digest
-column. Existing records without a digest are deliberately not resumed by the
-new coordinator: their event history cannot be proven. They require an explicit
-operator migration/replay decision rather than an unsafe guess.
+## Validation and limitations
 
-## Validation
-
-Tests cover stable schedule identity, same-step event batches, unprocessed future
-events, altered schedules, legacy records, delivery terminality, and repeated
-close/reopen cycles. A repeated-restart execution is compared against one
-uninterrupted run for identical final checkpoint and delivery metrics.
-
-## Limits
-
-The digest binds the checkpoint to event content; it does not authenticate the
-event producer or prove that an operator was authorized to schedule an event.
-The digest is not a signature. SQLite remains single-host storage. This design
-does not provide multi-host consensus, replicated durability, external side-effect
-atomicity, or exactly-once delivery across independent systems.
+Tests cover signature tampering, unknown producers, validity windows, monotonic
+sequence checks, cursor tampering, same-step events, restart equivalence, and
+concurrent checkpoint commits. SHA-256 schedule identity is not a signature.
