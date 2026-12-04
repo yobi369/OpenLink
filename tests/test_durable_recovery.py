@@ -5,6 +5,8 @@ from openlink.durable_recovery import (
 )
 from openlink.recovery import FederationFailureEvent, run_federation_recovery
 from openlink.storage import SQLiteCheckpointStore
+from openlink.models import Link, Node
+from openlink.topology import NetworkTopology
 from test_recovery import make_message, make_registry, make_topology
 
 
@@ -85,19 +87,26 @@ def test_changed_event_schedule_is_rejected_after_restart(tmp_path):
 
 def test_cursor_does_not_advance_past_unprocessed_future_event(tmp_path):
     events = (
-        FederationFailureEvent(2, "domain_down", "beta"),
-        FederationFailureEvent(5, "domain_up", "beta"),
+        FederationFailureEvent(0, "link_down", "a", "b"),
+        FederationFailureEvent(2, "link_up", "a", "b"),
     )
+    topology = NetworkTopology()
+    for node, domain in (("a", "alpha"), ("b", "beta"), ("c", "gamma")):
+        topology.add_node(Node(node, domain))
+    topology.add_link(Link("a", "b", 1, 10))
+    topology.add_link(Link("b", "c", 1, 10))
     with SQLiteCheckpointStore(tmp_path / "future.sqlite3") as store:
         first = run_durable_federation_recovery(
-            store, make_topology(), make_registry(), make_message(), events, max_step=2,
+            store, topology, make_registry(), make_message(), events, max_step=2,
         )
-        assert first.next_event_index == 0
+        assert first.result.status == "paused"
+        assert first.next_event_index == 1
         second = run_durable_federation_recovery(
-            store, make_topology(), make_registry(), make_message(), events, max_step=3,
+            store, topology, make_registry(), make_message(), events, max_step=3,
         )
-        assert second.next_event_index == 1
-        assert second.result.checkpoint.domains[1].enabled is False
+        assert second.result.status == "paused"
+        assert second.next_event_index == 2
+        assert second.result.checkpoint.completed_nodes == ("a", "b")
 
 
 def test_delivered_message_restart_is_suppressed_without_new_version(tmp_path):
