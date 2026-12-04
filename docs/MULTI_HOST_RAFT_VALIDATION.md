@@ -9,10 +9,11 @@ quorum behavior under modeled partitions.
 
 The transport remains in-memory. The model does not run nodes on separate hosts,
 does not authenticate peer RPCs, and does not implement dynamic membership or
-snapshot compaction. A `ReplicatedCheckpointStore` state machine now commits
-checkpoint snapshots through the Raft log and applies them to each reachable
-replica's independent SQLite checkpoint database. This is still not a production
-multi-host consensus service.
+snapshot compaction. A `ReplicatedCheckpointStore` state machine now commits checkpoint snapshots
+and producer sequence updates through the Raft log and applies them to each
+reachable replica's independent SQLite checkpoint database. Outbox lease/ack
+status remains local to the active leader and may cause safe duplicate handoff
+attempts after failover. This is still not a production multi-host consensus service.
 
 ## Required deployment architecture
 
