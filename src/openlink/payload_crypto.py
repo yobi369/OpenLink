@@ -5,7 +5,6 @@ store. This module never persists encryption keys.
 """
 from __future__ import annotations
 
-import hashlib
 import secrets
 
 from cryptography.exceptions import InvalidTag
