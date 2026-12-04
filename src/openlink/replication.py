@@ -53,7 +53,10 @@ class ReplicatedCheckpointStore:
         self.close()
 
     def elect(self, node_id: str) -> str:
-        return self.cluster.elect(node_id)
+        leader = self.cluster.elect(node_id)
+        self.cluster.synchronize()
+        self._apply_committed()
+        return leader
 
     def set_partitions(self, groups: tuple[tuple[str, ...], ...]) -> None:
         self.cluster.set_partitions(groups)
