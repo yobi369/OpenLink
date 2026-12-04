@@ -76,9 +76,9 @@ class ActiveRouteReport:
     attempted_trials: int
     eligible_trials: int
     adaptive_faster_trials: int
-    adaptive_delivery_rate_mean: float
-    fixed_delivery_rate_mean: float
-    mean_delivery_step_advantage: float
+    adaptive_delivery_rate_mean: float | None
+    fixed_delivery_rate_mean: float | None
+    mean_delivery_step_advantage: float | None
 
 
 def _scenario(topology: NetworkTopology, source: str, destination: str):
@@ -142,8 +142,6 @@ def run_active_route_sweep(
         raise ValueError("seeds must be non-empty and unique")
     trials = tuple(run_active_route_trial(config, seed) for seed in seeds)
     eligible = tuple(trial for trial in trials if trial.status == "completed")
-    if not eligible:
-        raise ValueError("no seed produced an active route with a viable alternate path")
     adaptive_rates = [trial.adaptive.delivery_rate for trial in eligible if trial.adaptive]
     fixed_rates = [trial.fixed.delivery_rate for trial in eligible if trial.fixed]
     step_advantages = []
@@ -160,8 +158,9 @@ def run_active_route_sweep(
             faster += advantage > 0
     return ActiveRouteReport(
         config, seeds, trials, len(trials), len(eligible), faster,
-        mean(adaptive_rates), mean(fixed_rates),
-        mean(step_advantages) if step_advantages else 0.0,
+        mean(adaptive_rates) if adaptive_rates else None,
+        mean(fixed_rates) if fixed_rates else None,
+        mean(step_advantages) if step_advantages else None,
     )
 
 
