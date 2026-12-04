@@ -1,10 +1,12 @@
-"""Deterministic Raft consensus model for reproducible federation experiments.
+"""Deterministic Raft protocol model with optional per-node SQLite persistence.
 
-This is a protocol model with an in-memory transport. It is not a networked,
-production Raft service and does not claim durable node state.
+Transport and partitions are simulated in memory. Persistent terms, votes, logs,
+and commit indexes are stored independently per node when storage_paths are given.
+This is a research harness, not a networked production Raft service.
 """
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass, field
 
 
@@ -23,6 +25,66 @@ class RaftEntry:
     command: bytes
 
 
+class SQLiteRaftStorage:
+    """Atomic local persistence for one Raft node's term, vote, log and commit index."""
+
+    def __init__(self, database: str) -> None:
+        self.connection = sqlite3.connect(database, timeout=10, isolation_level=None)
+        self.connection.execute("PRAGMA journal_mode=WAL")
+        self.connection.execute("PRAGMA synchronous=FULL")
+        self.connection.execute("PRAGMA fullfsync=ON")
+        self.connection.execute("PRAGMA checkpoint_fullfsync=ON")
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS raft_state (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                current_term INTEGER NOT NULL,
+                voted_for TEXT,
+                commit_index INTEGER NOT NULL
+            )
+        """)
+        self.connection.execute("""
+            CREATE TABLE IF NOT EXISTS raft_log (
+                entry_index INTEGER PRIMARY KEY,
+                term INTEGER NOT NULL,
+                command BLOB NOT NULL
+            )
+        """)
+
+    def load(self):
+        state = self.connection.execute(
+            "SELECT current_term, voted_for, commit_index FROM raft_state WHERE singleton=1"
+        ).fetchone()
+        entries = self.connection.execute(
+            "SELECT entry_index, term, command FROM raft_log ORDER BY entry_index"
+        ).fetchall()
+        return state, [RaftEntry(index, term, bytes(command)) for index, term, command in entries]
+
+    def save(self, current_term, voted_for, commit_index, log) -> None:
+        connection = self.connection
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            connection.execute("""
+                INSERT INTO raft_state(singleton, current_term, voted_for, commit_index)
+                VALUES(1, ?, ?, ?)
+                ON CONFLICT(singleton) DO UPDATE SET
+                    current_term=excluded.current_term,
+                    voted_for=excluded.voted_for,
+                    commit_index=excluded.commit_index
+            """, (current_term, voted_for, commit_index))
+            connection.execute("DELETE FROM raft_log")
+            connection.executemany(
+                "INSERT INTO raft_log(entry_index, term, command) VALUES(?, ?, ?)",
+                [(entry.index, entry.term, entry.command) for entry in log],
+            )
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+
+    def close(self) -> None:
+        self.connection.close()
+
+
 @dataclass(slots=True)
 class RaftNode:
     node_id: str
@@ -32,17 +94,33 @@ class RaftNode:
     commit_index: int = 0
     role: str = "follower"
     leader_id: str | None = None
+    storage: SQLiteRaftStorage | None = None
+
+    def __post_init__(self) -> None:
+        if self.storage is not None:
+            state, entries = self.storage.load()
+            if state is not None:
+                self.current_term, self.voted_for, self.commit_index = state
+                self.log = entries
+            else:
+                self._persist()
+
+    def _persist(self) -> None:
+        if self.storage is not None:
+            self.storage.save(self.current_term, self.voted_for, self.commit_index, self.log)
 
     def request_vote(
         self, term: int, candidate_id: str, last_log_index: int, last_log_term: int
     ) -> bool:
         if term < self.current_term:
             return False
+        changed = False
         if term > self.current_term:
             self.current_term = term
             self.voted_for = None
             self.role = "follower"
             self.leader_id = None
+            changed = True
         local_last_term = self.log[-1].term if self.log else 0
         local_last_index = len(self.log)
         candidate_is_current = (last_log_term, last_log_index) >= (
@@ -50,7 +128,10 @@ class RaftNode:
         )
         if candidate_is_current and self.voted_for in (None, candidate_id):
             self.voted_for = candidate_id
+            self._persist()
             return True
+        if changed:
+            self._persist()
         return False
 
     def append_entries(
@@ -70,11 +151,14 @@ class RaftNode:
         self.role = "follower"
         self.leader_id = leader_id
         if previous_index > len(self.log):
+            self._persist()
             return False
         if previous_index and self.log[previous_index - 1].term != previous_term:
+            self._persist()
             return False
         for entry in entries:
             if entry.index != previous_index + 1:
+                self._persist()
                 return False
             existing_index = entry.index - 1
             if existing_index < len(self.log):
@@ -87,21 +171,47 @@ class RaftNode:
                 self.log.append(entry)
             previous_index = entry.index
         self.commit_index = min(leader_commit, len(self.log))
+        self._persist()
         return True
 
 
 class RaftCluster:
-    """Small deterministic cluster for majority, partition and leader-change tests."""
+    """Small deterministic cluster for majority, partition and restart experiments."""
 
-    def __init__(self, node_ids: tuple[str, ...]) -> None:
+    def __init__(
+        self,
+        node_ids: tuple[str, ...],
+        *,
+        storage_paths: dict[str, str] | None = None,
+    ) -> None:
         if len(node_ids) < 3 or len(set(node_ids)) != len(node_ids):
             raise ValueError("Raft cluster requires at least three unique node IDs")
         if any(not isinstance(item, str) or not item.strip() for item in node_ids):
             raise ValueError("node IDs must be non-empty strings")
-        self.nodes = {node_id: RaftNode(node_id) for node_id in node_ids}
+        if storage_paths is not None and set(storage_paths) != set(node_ids):
+            raise ValueError("storage_paths must provide exactly one database per node")
+        self._stores = {}
+        self.nodes = {}
+        for node_id in node_ids:
+            storage = None
+            if storage_paths is not None:
+                storage = SQLiteRaftStorage(storage_paths[node_id])
+                self._stores[node_id] = storage
+            self.nodes[node_id] = RaftNode(node_id, storage=storage)
         self.majority = len(node_ids) // 2 + 1
         self._partitions: tuple[frozenset[str], ...] | None = None
         self.leader_id: str | None = None
+
+    def close(self) -> None:
+        for storage in self._stores.values():
+            storage.close()
+        self._stores.clear()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
 
     def set_partitions(self, groups: tuple[tuple[str, ...], ...]) -> None:
         flattened = [node for group in groups for node in group]
@@ -127,6 +237,7 @@ class RaftCluster:
         candidate.role = "candidate"
         candidate.voted_for = candidate_id
         candidate.leader_id = None
+        candidate._persist()
         votes = 1
         last_index = len(candidate.log)
         last_term = candidate.log[-1].term if candidate.log else 0
@@ -139,12 +250,15 @@ class RaftCluster:
                 candidate.current_term = voter.current_term
                 candidate.role = "follower"
                 candidate.voted_for = None
+                candidate._persist()
                 raise NoQuorumError("candidate discovered a higher term")
         if votes < self.majority:
             candidate.role = "follower"
+            candidate._persist()
             raise NoQuorumError("leader election did not obtain a majority")
         candidate.role = "leader"
         candidate.leader_id = candidate_id
+        candidate._persist()
         self.leader_id = candidate_id
         return candidate_id
 
@@ -158,6 +272,7 @@ class RaftCluster:
             raise NotLeaderError("elected node is no longer leader")
         entry = RaftEntry(len(leader.log) + 1, leader.current_term, command)
         leader.log.append(entry)
+        leader._persist()
         acknowledgements = 1
         for node_id, follower in self.nodes.items():
             if node_id == leader.node_id or not self._reachable(leader.node_id, node_id):
@@ -170,6 +285,7 @@ class RaftCluster:
                 leader.current_term = follower.current_term
                 leader.role = "follower"
                 leader.leader_id = follower.leader_id
+                leader._persist()
                 self.leader_id = None
                 raise NotLeaderError("leader stepped down after observing a higher term")
             if accepted:
@@ -177,6 +293,7 @@ class RaftCluster:
         if acknowledgements < self.majority:
             raise NoQuorumError("log entry was not committed because a majority was unavailable")
         leader.commit_index = entry.index
+        leader._persist()
         for node_id, follower in self.nodes.items():
             if node_id == leader.node_id or not self._reachable(leader.node_id, node_id):
                 continue
