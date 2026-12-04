@@ -134,3 +134,44 @@ def test_events_before_message_creation_are_rejected(tmp_path):
                 store, make_topology(), make_registry(), make_message(created_step=2),
                 (FederationFailureEvent(1, "domain_down", "beta"),),
             )
+
+
+def test_checkpoint_schedule_identity_cannot_be_rebound(tmp_path):
+    events = schedule()
+    with SQLiteCheckpointStore(tmp_path / "immutable-schedule.sqlite3") as store:
+        first = run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events, max_step=1,
+        )
+        state = store.load("recovery-001")
+        with pytest.raises(ValueError, match="cannot change"):
+            store.save(
+                state.checkpoint,
+                expected_version=state.version,
+                event_cursor=state.event_cursor,
+                event_schedule_hash="0" * 64,
+            )
+
+
+def test_existing_sqlite_schema_is_migrated_without_losing_checkpoint_rows(tmp_path):
+    import sqlite3
+
+    database = tmp_path / "legacy-schema.sqlite3"
+    connection = sqlite3.connect(database)
+    connection.execute("""
+        CREATE TABLE relay_checkpoints (
+            message_id TEXT PRIMARY KEY,
+            version INTEGER NOT NULL,
+            event_cursor INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            checkpoint_json TEXT NOT NULL
+        )
+    """)
+    connection.commit()
+    connection.close()
+    with SQLiteCheckpointStore(database) as migrated:
+        columns = {
+            row[1] for row in migrated._connection.execute(
+                "PRAGMA table_info(relay_checkpoints)"
+            )
+        }
+        assert "event_schedule_hash" in columns
