@@ -149,6 +149,14 @@ class SQLiteCheckpointStore:
             )
         """)
         self._connection.execute("""
+            CREATE TABLE IF NOT EXISTS authenticated_schedule_history (
+                producer_id TEXT NOT NULL,
+                sequence INTEGER NOT NULL CHECK(sequence > 0),
+                schedule_digest TEXT NOT NULL,
+                PRIMARY KEY(producer_id, sequence)
+            )
+        """)
+        self._connection.execute("""
             CREATE TABLE IF NOT EXISTS authenticated_schedule_sequences (
                 producer_id TEXT PRIMARY KEY,
                 sequence INTEGER NOT NULL CHECK(sequence > 0),
@@ -306,10 +314,21 @@ class SQLiteCheckpointStore:
             )
 
 
+    def has_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> bool:
+        """Return whether this exact producer sequence and digest were accepted before."""
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT schedule_digest FROM authenticated_schedule_history "
+                "WHERE producer_id=? AND sequence=?", (producer_id, sequence)
+            ).fetchone()
+            return row is not None and row[0] == schedule_digest
+
     def accept_authenticated_schedule(
         self, producer_id: str, sequence: int, schedule_digest: str
     ) -> None:
-        """Persist a producer's monotonic sequence; identical retries are idempotent."""
+        """Persist monotonic producer sequence history; allow exact accepted retries."""
         if not isinstance(producer_id, str) or not producer_id.strip():
             raise ValueError("producer_id must not be empty")
         if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
@@ -323,19 +342,26 @@ class SQLiteCheckpointStore:
             connection = self._connection
             connection.execute("BEGIN IMMEDIATE")
             try:
-                row = connection.execute(
-                    "SELECT sequence, schedule_digest FROM authenticated_schedule_sequences "
-                    "WHERE producer_id = ?", (producer_id,)
+                accepted = connection.execute(
+                    "SELECT schedule_digest FROM authenticated_schedule_history "
+                    "WHERE producer_id=? AND sequence=?", (producer_id, sequence)
                 ).fetchone()
-                if row is not None:
-                    current_sequence, current_digest = row
-                    if sequence < current_sequence:
-                        raise ValueError("authenticated event schedule replay detected")
-                    if sequence == current_sequence:
-                        if schedule_digest != current_digest:
-                            raise ValueError("producer sequence was reused for different event content")
-                        connection.execute("COMMIT")
-                        return
+                if accepted is not None:
+                    if accepted[0] != schedule_digest:
+                        raise ValueError("producer sequence was reused for different event content")
+                    connection.execute("COMMIT")
+                    return
+                highwater = connection.execute(
+                    "SELECT sequence FROM authenticated_schedule_sequences WHERE producer_id=?",
+                    (producer_id,),
+                ).fetchone()
+                if highwater is not None and sequence <= highwater[0]:
+                    raise ValueError("authenticated event schedule replay detected")
+                connection.execute(
+                    "INSERT INTO authenticated_schedule_history "
+                    "(producer_id, sequence, schedule_digest) VALUES (?, ?, ?)",
+                    (producer_id, sequence, schedule_digest),
+                )
                 connection.execute("""
                     INSERT INTO authenticated_schedule_sequences
                         (producer_id, sequence, schedule_digest) VALUES (?, ?, ?)
