@@ -84,6 +84,10 @@ class ReplicatedCheckpointStore:
     ) -> None:
         if self.cluster.leader_id is None:
             raise RuntimeError("a Raft leader must be elected before accepting a signed schedule")
+        selected = self.cluster.leader_id
+        self.stores[selected].validate_authenticated_schedule(
+            producer_id, sequence, schedule_digest,
+        )
         command = json.dumps({
             "schema": "openlink.producer-sequence.v1",
             "producer_id": producer_id,
@@ -232,6 +236,34 @@ class ReplicatedCheckpointStore:
         leader_id = self.cluster.leader_id
         if leader_id is None:
             raise RuntimeError("a Raft leader must be elected before replicated save")
+        if not isinstance(checkpoint, RecoveryCheckpoint):
+            raise TypeError("checkpoint must be a RecoveryCheckpoint")
+        if expected_version is not None and (
+            isinstance(expected_version, bool) or not isinstance(expected_version, int)
+            or expected_version < 1
+        ):
+            raise ValueError("expected_version must be a positive integer or None")
+        if isinstance(event_cursor, bool) or not isinstance(event_cursor, int) or event_cursor < 0:
+            raise ValueError("event_cursor must be a non-negative integer")
+        if not isinstance(delivered, bool):
+            raise TypeError("delivered must be boolean")
+        if event_schedule_hash is not None and (
+            not isinstance(event_schedule_hash, str) or len(event_schedule_hash) != 64
+            or any(char not in "0123456789abcdef" for char in event_schedule_hash)
+        ):
+            raise ValueError("event_schedule_hash must be a lowercase SHA-256 hex digest")
+        if delivered and checkpoint.current_node not in checkpoint.completed_nodes:
+            raise ValueError("delivered checkpoint must include its current node")
+        outbox_values = (outbox_destination, protected_outbox_payload, outbox_idempotency_key)
+        if any(value is not None for value in outbox_values):
+            if not delivered:
+                raise ValueError("outbox handoff can only be committed with a delivered checkpoint")
+            if not isinstance(outbox_destination, str) or not outbox_destination.strip():
+                raise ValueError("outbox_destination must not be empty")
+            if not isinstance(protected_outbox_payload, bytes) or not protected_outbox_payload:
+                raise ValueError("protected_outbox_payload must be non-empty bytes")
+            if not isinstance(outbox_idempotency_key, str) or not outbox_idempotency_key.strip():
+                raise ValueError("outbox_idempotency_key must not be empty")
         leader_state = self.stores[leader_id].load(checkpoint.message_id)
         leader_version = leader_state.version if leader_state else None
         if leader_version != expected_version:
