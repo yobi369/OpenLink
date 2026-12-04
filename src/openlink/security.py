@@ -7,6 +7,7 @@ be checked separately against federation policy.
 from __future__ import annotations
 
 import json
+import hashlib
 from dataclasses import dataclass
 from typing import Mapping
 
@@ -84,12 +85,12 @@ def sign_event_schedule(
     return SignedEventSchedule(producer_id, sequence, issued_at, expires_at, events, signature)
 
 
-def verify_event_schedule(
+def _verify_event_schedule(
     envelope: SignedEventSchedule,
     trusted_public_keys: Mapping[str, bytes],
     *,
     now: int,
-    allow_expired: bool = False,
+    allow_expired: bool,
 ) -> str:
     """Verify producer trust, signature and validity window; return content digest."""
     if not isinstance(envelope, SignedEventSchedule):
@@ -103,6 +104,8 @@ def verify_event_schedule(
         raise ValueError("trusted Ed25519 public keys must contain exactly 32 bytes")
     if now < envelope.issued_at or (now >= envelope.expires_at and not allow_expired):
         raise EventAuthenticationError("event schedule is outside its validity window")
+    if not isinstance(envelope.signature, bytes) or len(envelope.signature) != 64:
+        raise EventAuthenticationError("event schedule signature has an invalid encoding")
     payload = _canonical(
         envelope.producer_id, envelope.sequence, envelope.issued_at,
         envelope.expires_at, envelope.events,
@@ -111,9 +114,33 @@ def verify_event_schedule(
         Ed25519PublicKey.from_public_bytes(key).verify(envelope.signature, payload)
     except (InvalidSignature, ValueError) as exc:
         raise EventAuthenticationError("event schedule signature is invalid") from exc
-    import hashlib
     return hashlib.sha256(payload).hexdigest()
 
+
+
+
+def verify_event_schedule(
+    envelope: SignedEventSchedule,
+    trusted_public_keys: Mapping[str, bytes],
+    *,
+    now: int,
+) -> str:
+    """Verify trust, signature and current validity window; return content digest."""
+    return _verify_event_schedule(
+        envelope, trusted_public_keys, now=now, allow_expired=False,
+    )
+
+
+def _verify_previously_accepted_event_schedule(
+    envelope: SignedEventSchedule,
+    trusted_public_keys: Mapping[str, bytes],
+    *,
+    now: int,
+) -> str:
+    """Verify a previously accepted immutable schedule during crash recovery."""
+    return _verify_event_schedule(
+        envelope, trusted_public_keys, now=now, allow_expired=True,
+    )
 
 
 def authorize_event_schedule(
