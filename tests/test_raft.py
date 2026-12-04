@@ -63,3 +63,44 @@ def test_partition_definition_must_cover_each_node_once():
     raft = cluster()
     with pytest.raises(ValueError, match="cover every node"):
         raft.set_partitions((("n1",), ("n2",)))
+
+
+def test_each_raft_node_recovers_term_vote_log_and_commit_from_its_own_database(tmp_path):
+    paths = {node: str(tmp_path / f"{node}.sqlite3") for node in ("n1", "n2", "n3")}
+    with RaftCluster(("n1", "n2", "n3"), storage_paths=paths) as raft:
+        raft.elect("n1")
+        raft.propose(b"durable-event-1")
+        raft.propose(b"durable-event-2")
+        assert all(raft.nodes[node].commit_index == 2 for node in paths)
+
+    with RaftCluster(("n1", "n2", "n3"), storage_paths=paths) as restarted:
+        assert restarted.leader_id is None
+        assert all(restarted.nodes[node].current_term == 1 for node in paths)
+        assert all(restarted.nodes[node].commit_index == 2 for node in paths)
+        assert all(
+            [entry.command for entry in restarted.committed_entries(node)]
+            == [b"durable-event-1", b"durable-event-2"]
+            for node in paths
+        )
+        restarted.elect("n2")
+        restarted.propose(b"event-after-restart")
+        assert all(restarted.nodes[node].commit_index == 3 for node in paths)
+
+
+def test_uncommitted_minority_entry_is_not_promoted_after_restart(tmp_path):
+    paths = {node: str(tmp_path / f"{node}.sqlite3") for node in ("n1", "n2", "n3")}
+    with RaftCluster(("n1", "n2", "n3"), storage_paths=paths) as raft:
+        raft.elect("n1")
+        raft.set_partitions((("n1",), ("n2", "n3")))
+        with pytest.raises(NoQuorumError):
+            raft.propose(b"minority-uncommitted")
+        assert raft.nodes["n1"].commit_index == 0
+
+    with RaftCluster(("n1", "n2", "n3"), storage_paths=paths) as restarted:
+        restarted.elect("n2")
+        restarted.propose(b"majority-committed")
+        restarted.heal()
+        restarted.propose(b"following-entry")
+        assert [entry.command for entry in restarted.committed_entries("n1")] == [
+            b"majority-committed", b"following-entry",
+        ]
