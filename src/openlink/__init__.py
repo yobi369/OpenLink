@@ -35,6 +35,10 @@ from .relay import (
     relay_federated_message,
 )
 from .simulator import deliver_message
+from .storage import (
+    CheckpointConflictError, CorruptCheckpointError, DuplicateDeliveryError,
+    SQLiteCheckpointStore, StoredRecoveryState,
+)
 from .topology import NetworkTopology, NoRouteError
 from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_traffic_workload
 
@@ -42,6 +46,8 @@ __all__ = [
     "ActiveRouteConfig", "ActiveRouteReport", "ActiveRouteTrial",
     "active_route_report_to_json", "run_active_route_sweep", "run_active_route_trial",
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
+    "CheckpointConflictError", "CorruptCheckpointError", "DuplicateDeliveryError",
+    "SQLiteCheckpointStore", "StoredRecoveryState",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
     "FailureScenario", "FederationFailureEvent", "FederationRecoveryResult",
     "FederationRecoverySummary", "RecoveryCheckpoint", "run_federation_recovery",
@@ -60,4 +66,4 @@ __all__ = [
     "select_federated_route",
 ]
 
-__version__ = "0.11.0"
+__version__ = "0.12.0"
