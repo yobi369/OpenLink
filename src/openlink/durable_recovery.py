@@ -164,4 +164,5 @@ def run_authenticated_durable_federation_recovery(
     store.accept_authenticated_schedule(envelope.producer_id, envelope.sequence, digest)
     return run_durable_federation_recovery(
         store, topology, registry, message, envelope.events, max_step=max_step,
+        protected_outbox_payload=protected_outbox_payload,
     )
