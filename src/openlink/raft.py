@@ -319,14 +319,31 @@ class RaftCluster:
             raise NoQuorumError("log entry was not committed because a majority was unavailable")
         leader.commit_index = entry.index
         leader._persist()
+        self.synchronize()
+        return entry
+
+    def synchronize(self) -> int:
+        """Replicate the leader's committed prefix to every currently reachable peer."""
+        if self.leader_id is None:
+            raise NotLeaderError("cluster has no elected leader")
+        leader = self.nodes[self.leader_id]
+        acknowledgements = 1
         for node_id, follower in self.nodes.items():
             if node_id == leader.node_id or not self._reachable(leader.node_id, node_id):
                 continue
-            follower.append_entries(
+            accepted = follower.append_entries(
                 leader.current_term, leader.node_id, 0, 0, tuple(leader.log),
                 leader.commit_index,
             )
-        return entry
+            if follower.current_term > leader.current_term:
+                leader.current_term = follower.current_term
+                leader.role = "follower"
+                leader._persist()
+                self.leader_id = None
+                raise NotLeaderError("leader stepped down after observing a higher term")
+            if accepted:
+                acknowledgements += 1
+        return acknowledgements
 
     def committed_entries(self, node_id: str) -> tuple[RaftEntry, ...]:
         node = self.nodes[node_id]
