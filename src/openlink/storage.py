@@ -31,6 +31,7 @@ class StoredRecoveryState:
     event_cursor: int
     seen_message_ids: frozenset[str]
     delivered: bool
+    event_schedule_hash: str | None = None
 
 
 def _encode(checkpoint: RecoveryCheckpoint) -> str:
@@ -112,9 +113,15 @@ class SQLiteCheckpointStore:
                 version INTEGER NOT NULL CHECK(version > 0),
                 event_cursor INTEGER NOT NULL CHECK(event_cursor >= 0),
                 status TEXT NOT NULL CHECK(status IN ('active', 'delivered')),
-                checkpoint_json TEXT NOT NULL
+                checkpoint_json TEXT NOT NULL,
+                event_schedule_hash TEXT
             )
         """)
+        columns = {row[1] for row in self._connection.execute("PRAGMA table_info(relay_checkpoints)")}
+        if "event_schedule_hash" not in columns:
+            self._connection.execute(
+                "ALTER TABLE relay_checkpoints ADD COLUMN event_schedule_hash TEXT"
+            )
         self._connection.execute("""
             CREATE TABLE IF NOT EXISTS delivered_messages (
                 message_id TEXT PRIMARY KEY,
@@ -140,6 +147,7 @@ class SQLiteCheckpointStore:
         expected_version: int | None,
         event_cursor: int = 0,
         delivered: bool = False,
+        event_schedule_hash: str | None = None,
     ) -> int:
         """Save a checkpoint; atomically add its dedup receipt when delivered.
 
@@ -158,6 +166,12 @@ class SQLiteCheckpointStore:
             raise ValueError("event_cursor must be a non-negative integer")
         if not isinstance(delivered, bool):
             raise TypeError("delivered must be boolean")
+        if event_schedule_hash is not None and (
+            not isinstance(event_schedule_hash, str)
+            or len(event_schedule_hash) != 64
+            or any(char not in "0123456789abcdef" for char in event_schedule_hash)
+        ):
+            raise ValueError("event_schedule_hash must be a lowercase SHA-256 hex digest")
         if delivered and checkpoint.current_node not in checkpoint.completed_nodes:
             raise ValueError("delivered checkpoint must include its current node")
         payload = _encode(checkpoint)
@@ -168,15 +182,18 @@ class SQLiteCheckpointStore:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 row = connection.execute(
-                    "SELECT version, status FROM relay_checkpoints WHERE message_id = ?",
+                    "SELECT version, status, event_cursor FROM relay_checkpoints WHERE message_id = ?",
                     (checkpoint.message_id,),
                 ).fetchone()
                 current_version = row[0] if row else None
                 current_status = row[1] if row else None
+                current_cursor = row[2] if row else None
                 if current_status == "delivered":
                     raise DuplicateDeliveryError(
                         f"message already has a terminal delivery checkpoint: {checkpoint.message_id}"
                     )
+                if current_cursor is not None and event_cursor < current_cursor:
+                    raise ValueError("event_cursor cannot move backwards")
                 if current_version != expected_version:
                     raise CheckpointConflictError(
                         f"checkpoint version conflict: expected {expected_version}, found {current_version}"
@@ -191,12 +208,13 @@ class SQLiteCheckpointStore:
                     )
                 connection.execute("""
                     INSERT INTO relay_checkpoints
-                        (message_id, version, event_cursor, status, checkpoint_json)
-                    VALUES (?, ?, ?, ?, ?)
+                        (message_id, version, event_cursor, status, checkpoint_json, event_schedule_hash)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(message_id) DO UPDATE SET
                         version=excluded.version, event_cursor=excluded.event_cursor,
-                        status=excluded.status, checkpoint_json=excluded.checkpoint_json
-                """, (checkpoint.message_id, next_version, event_cursor, status, payload))
+                        status=excluded.status, checkpoint_json=excluded.checkpoint_json,
+                        event_schedule_hash=excluded.event_schedule_hash
+                """, (checkpoint.message_id, next_version, event_cursor, status, payload, event_schedule_hash))
                 if delivered:
                     connection.execute("""
                         INSERT INTO delivered_messages
@@ -214,7 +232,7 @@ class SQLiteCheckpointStore:
             raise ValueError("message_id must not be empty")
         with self._lock:
             row = self._connection.execute("""
-                SELECT version, event_cursor, status, checkpoint_json
+                SELECT version, event_cursor, status, checkpoint_json, event_schedule_hash
                 FROM relay_checkpoints WHERE message_id = ?
             """, (message_id,)).fetchone()
             if row is None:
@@ -225,7 +243,9 @@ class SQLiteCheckpointStore:
             seen = frozenset(item[0] for item in self._connection.execute(
                 "SELECT message_id FROM delivered_messages"
             ).fetchall())
-            return StoredRecoveryState(checkpoint, row[0], row[1], seen, row[2] == "delivered")
+            return StoredRecoveryState(
+                checkpoint, row[0], row[1], seen, row[2] == "delivered", row[4]
+            )
 
     def is_delivered(self, message_id: str) -> bool:
         with self._lock:
