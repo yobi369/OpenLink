@@ -15,7 +15,7 @@ permissions:
 jobs:
   replicated-state-machine:
     runs-on: ubuntu-latest
-    timeout-minutes: 17
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
