@@ -6,10 +6,12 @@ on:
       - "src/openlink/raft.py"
       - "src/openlink/storage.py"
       - "src/openlink/outbox.py"
+      - "src/openlink/payload_crypto.py"
       - "src/openlink/security.py"
       - "tests/test_raft.py"
       - "tests/test_storage_hardening.py"
       - "tests/test_outbox.py"
+      - "tests/test_payload_crypto.py"
       - "tests/test_security.py"
       - ".github/workflows/raft-model.yml"
 
@@ -19,7 +21,7 @@ permissions:
 jobs:
   raft-model:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
