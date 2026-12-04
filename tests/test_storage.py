@@ -46,6 +46,10 @@ def test_delivery_checkpoint_and_dedup_receipt_commit_atomically(tmp_path):
         assert store.is_delivered("recovery-001")
         with pytest.raises(DuplicateDeliveryError):
             store.save(result.checkpoint, expected_version=1, delivered=True)
+        with pytest.raises(DuplicateDeliveryError):
+            store.save(result.checkpoint, expected_version=1, delivered=False)
+        assert store.load("recovery-001").delivered
+        assert store.load("recovery-001").version == 1
 
 
 def test_compare_and_swap_rejects_stale_checkpoint_writer(tmp_path):
