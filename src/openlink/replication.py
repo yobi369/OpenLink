@@ -61,8 +61,57 @@ class ReplicatedCheckpointStore:
     def heal(self) -> None:
         self.cluster.heal()
 
-    def load(self, node_id: str, message_id: str):
-        return self.stores[node_id].load(message_id)
+    def load(self, message_id_or_node_id: str, message_id: str | None = None):
+        """Load from the active leader, or specify a node ID for replica inspection."""
+        if message_id is None:
+            selected = self.cluster.leader_id or next(iter(self.stores))
+            selected_message_id = message_id_or_node_id
+        else:
+            selected = message_id_or_node_id
+            selected_message_id = message_id
+        return self.stores[selected].load(selected_message_id)
+
+    def has_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> bool:
+        selected = self.cluster.leader_id or next(iter(self.stores))
+        return self.stores[selected].has_authenticated_schedule(
+            producer_id, sequence, schedule_digest,
+        )
+
+    def accept_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> None:
+        if self.cluster.leader_id is None:
+            raise RuntimeError("a Raft leader must be elected before accepting a signed schedule")
+        command = json.dumps({
+            "schema": "openlink.producer-sequence.v1",
+            "producer_id": producer_id,
+            "sequence": sequence,
+            "schedule_digest": schedule_digest,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.cluster.propose(command)
+        self._apply_committed()
+
+    def is_delivered(self, message_id: str) -> bool:
+        selected = self.cluster.leader_id or next(iter(self.stores))
+        return self.stores[selected].is_delivered(message_id)
+
+    def claim_outbox(self, *args, **kwargs):
+        selected = self.cluster.leader_id or next(iter(self.stores))
+        return self.stores[selected].claim_outbox(*args, **kwargs)
+
+    def acknowledge_outbox(self, *args, **kwargs):
+        selected = self.cluster.leader_id or next(iter(self.stores))
+        return self.stores[selected].acknowledge_outbox(*args, **kwargs)
+
+    def release_outbox(self, *args, **kwargs):
+        selected = self.cluster.leader_id or next(iter(self.stores))
+        return self.stores[selected].release_outbox(*args, **kwargs)
+
+    def outbox_status(self, message_id: str):
+        selected = self.cluster.leader_id or next(iter(self.stores))
+        return self.stores[selected].outbox_status(message_id)
 
     def _command(
         self,
@@ -101,6 +150,13 @@ class ReplicatedCheckpointStore:
             for entry in self.cluster.committed_entries(node_id):
                 try:
                     command = json.loads(entry.command)
+                    if command["schema"] == "openlink.producer-sequence.v1":
+                        store.accept_authenticated_schedule(
+                            command["producer_id"], command["sequence"],
+                            command["schedule_digest"],
+                        )
+                        applied += 1
+                        continue
                     if command["schema"] != "openlink.checkpoint-command.v1":
                         raise ValueError("unknown command schema")
                     checkpoint = _decode(command["checkpoint_json"])
