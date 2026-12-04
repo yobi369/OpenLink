@@ -80,6 +80,46 @@ class FederationRecoveryResult:
     seen_message_ids: frozenset[str]
 
 
+
+@dataclass(frozen=True, slots=True)
+class FederationRecoverySummary:
+    """Aggregate delivery and recovery metrics across independent message trials."""
+
+    attempted_messages: int
+    delivered_messages: int
+    delivery_rate: float
+    mean_recovery_time_steps: float | None
+    total_retries: int
+    total_route_changes: int
+    duplicate_suppressions: int
+
+
+def summarize_federation_recovery(
+    results: tuple[FederationRecoveryResult, ...],
+) -> FederationRecoverySummary:
+    """Aggregate single-message outcomes without implying statistical significance."""
+    if not isinstance(results, tuple) or not results:
+        raise ValueError("results must be a non-empty tuple")
+    if any(not isinstance(item, FederationRecoveryResult) for item in results):
+        raise TypeError("results must contain FederationRecoveryResult values")
+    delivered = sum(item.delivered for item in results)
+    recovery_times = [
+        item.recovery_time_steps for item in results
+        if item.delivered and item.recovery_time_steps is not None
+    ]
+    return FederationRecoverySummary(
+        attempted_messages=len(results),
+        delivered_messages=delivered,
+        delivery_rate=delivered / len(results),
+        mean_recovery_time_steps=(
+            sum(recovery_times) / len(recovery_times) if recovery_times else None
+        ),
+        total_retries=sum(item.retry_count for item in results),
+        total_route_changes=sum(item.route_changes for item in results),
+        duplicate_suppressions=sum(item.duplicate_suppressions for item in results),
+    )
+
+
 def _snapshot(
     message_id: str,
     current_node: str,
