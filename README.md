@@ -10,18 +10,18 @@ The project is a software research engine, not a consumer VPN, an ISP, or a clai
 
 Can a federated communication engine preserve authenticated message delivery across independently operated network domains when links and nodes fail, connectivity is intermittent, and security policies evolve?
 
-## Initial research scope
+## Current research scope
 
 The implementation focuses on reproducible, deterministic network simulation:
 
-1. Model nodes, links, network domains, and link state.
-2. Compute routes using explicit, inspectable link metrics.
-3. Deliver messages over available paths.
-4. Detect path failure and recompute a route.
-5. Model bounded FIFO queues, store-and-forward relaying, shared per-tick link byte budgets, retries, and expiry.
-6. Fragment payloads into MTU-bounded packets and reassemble complete messages at the destination.
-7. Inject scheduled link degradation, outages, recovery, bandwidth changes, and packet loss.
-8. Preserve in-flight packet byte progress during link outages and retransmit lost packets after deterministic timeouts.
+1. Model nodes, administrative domains, and link state.
+2. Register independently administered domains and explicit bilateral peering agreements.
+3. Enforce domain admission, peering approval, and message-size policy during route selection.
+4. Select deterministic minimum-latency paths that satisfy the configured federation policies.
+5. Deliver messages over available paths.
+6. Model bounded FIFO queues, store-and-forward relaying, shared per-tick link byte budgets, retries, and expiry.
+7. Fragment payloads into MTU-bounded packets and reassemble complete messages at the destination.
+8. Inject scheduled link degradation, outages, recovery, bandwidth changes, and packet loss.
 9. Compare adaptive routing and fixed-route baselines under identical seeded workloads and event schedules.
 
 The packet engine is a discrete-time research abstraction. It models MTU-bounded fragmentation and message reassembly, not a complete wire-compatible IPv4/IPv6 stack: IP identification/fragment-offset fields, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
@@ -37,11 +37,15 @@ The packet engine is a discrete-time research abstraction. It models MTU-bounded
 
 ## Current status
 
-**Stage:** Deterministic topology and routing, seeded failure experiments, three synthetic topology families, bounded message traffic, an MTU-aware packet/failure simulation engine, and repeated-seed packet resilience benchmarks.
+**Stage:** Deterministic topology and routing, seeded failure experiments, three synthetic topology families, bounded message traffic, an MTU-aware packet/failure simulation engine, repeated-seed packet resilience benchmarks, and a policy-constrained federation foundation.
+
+The federation foundation models independent domain records, bilateral peering approvals, enabled/disabled domains, per-domain and per-agreement message-size limits, and deterministic route selection that excludes unapproved cross-domain links. A longer permitted path can be selected when the shortest path crosses a boundary without an active bilateral agreement. Decisions include a route or a denial reason and the domain boundaries crossed.
+
+**Important security limitation:** federation approvals are simulated administrative policy inputs, not cryptographic proof of operator identity. This milestone does not implement peer authentication, signed agreements, encryption, integrity protection, replay protection, or production key management.
 
 The packet engine supports payload fragmentation under a configured MTU, packet-level serialization and reassembly, scheduled link availability/bandwidth/loss changes, preserved partial serialization across outages, timeout-based retransmission, bounded packet queues, and fixed-versus-adaptive route comparison. Reports include packet delivery, queue depth by step, retransmission bytes, and simulated recovery steps. All counters are discrete simulation measurements, not wall-clock network measurements.
 
-The packet benchmark suite runs concurrent message workloads across ring, hub-and-spoke, and random-tree topologies, with repeated seeds and identical adaptive/fixed-route inputs. It aggregates delivery rate, retransmission bytes, peak queue depth, and adaptive-only recovered messages while retaining raw per-seed outcomes. These are synthetic, discrete-time experiments: no live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
+The benchmark suites use synthetic, discrete-time experiments: no live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
