@@ -98,3 +98,32 @@ def test_committed_transaction_survives_abrupt_process_termination(tmp_path):
     with SQLiteCheckpointStore(database) as reopened:
         assert reopened.is_delivered(checkpoint.message_id)
         assert reopened.load(checkpoint.message_id).delivered
+
+
+def _begin_uncommitted_transaction_then_terminate(database):
+    import sqlite3
+
+    connection = sqlite3.connect(database, isolation_level=None)
+    connection.execute("CREATE TABLE IF NOT EXISTS crash_probe (value TEXT PRIMARY KEY)")
+    connection.execute("BEGIN IMMEDIATE")
+    connection.execute("INSERT INTO crash_probe(value) VALUES ('not-committed')")
+    os._exit(24)
+
+
+def test_uncommitted_transaction_is_rolled_back_after_abrupt_process_exit(tmp_path):
+    database = str(tmp_path / "uncommitted-exit.sqlite3")
+    with SQLiteCheckpointStore(database) as store:
+        store._connection.execute(
+            "CREATE TABLE crash_probe (value TEXT PRIMARY KEY)"
+        )
+    context = multiprocessing.get_context("fork")
+    process = context.Process(
+        target=_begin_uncommitted_transaction_then_terminate, args=(database,),
+    )
+    process.start()
+    process.join(timeout=10)
+    assert process.exitcode == 24
+    with SQLiteCheckpointStore(database) as reopened:
+        assert reopened._connection.execute(
+            "SELECT value FROM crash_probe"
+        ).fetchall() == []
