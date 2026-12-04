@@ -85,6 +85,16 @@ def sign_event_schedule(
     return SignedEventSchedule(producer_id, sequence, issued_at, expires_at, events, signature)
 
 
+
+def _event_schedule_identity(envelope: SignedEventSchedule) -> str:
+    """Calculate the signed envelope identity before checking its time window."""
+    payload = _canonical(
+        envelope.producer_id, envelope.sequence, envelope.issued_at,
+        envelope.expires_at, envelope.events,
+    )
+    return hashlib.sha256(payload).hexdigest()
+
+
 def _verify_event_schedule(
     envelope: SignedEventSchedule,
     trusted_public_keys: Mapping[str, bytes],
