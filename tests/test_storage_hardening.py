@@ -127,3 +127,26 @@ def test_uncommitted_transaction_is_rolled_back_after_abrupt_process_exit(tmp_pa
         assert reopened._connection.execute(
             "SELECT value FROM crash_probe"
         ).fetchall() == []
+
+
+def test_outbox_stores_only_aes_gcm_protected_payload(tmp_path):
+    from openlink.payload_crypto import protect_outbox_payload, unprotect_outbox_payload
+
+    key = b"e" * 32
+    plaintext = b"highly confidential federation message"
+    message_id = "protected-message"
+    destination = "domain-d"
+    protected = protect_outbox_payload(plaintext, key, message_id, destination)
+    with SQLiteCheckpointStore(tmp_path / "protected-outbox.sqlite3") as store:
+        checkpoint = replace(delivered_checkpoint(), message_id=message_id)
+        store.save(
+            checkpoint, expected_version=None, delivered=True,
+            outbox_destination=destination, protected_outbox_payload=protected,
+            outbox_idempotency_key=message_id,
+        )
+        stored = store.claim_outbox("worker", now=1, lease_seconds=10)[0]
+        assert stored.protected_payload == protected
+        assert plaintext not in stored.protected_payload
+        assert unprotect_outbox_payload(
+            stored.protected_payload, key, message_id, destination,
+        ) == plaintext
