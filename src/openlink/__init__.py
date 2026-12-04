@@ -35,7 +35,8 @@ from .payload_crypto import (
     PayloadProtectionError, protect_outbox_payload, unprotect_outbox_payload,
 )
 from .raft import (
-    NoQuorumError, NotLeaderError, RaftCluster, RaftEntry, RaftNode, SQLiteRaftStorage,
+    NoQuorumError, NotLeaderError, RaftCluster, RaftEntry, RaftNode,
+    RaftStorageCorruptionError, SQLiteRaftStorage,
 )
 from .recovery import (
     FederationFailureEvent, FederationRecoveryResult, FederationRecoverySummary,
@@ -65,7 +66,8 @@ __all__ = [
     "DurableRecoveryOutcome", "event_schedule_digest", "run_durable_federation_recovery",
     "run_authenticated_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
-    "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode", "SQLiteRaftStorage",
+    "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
+    "RaftStorageCorruptionError", "SQLiteRaftStorage",
     "PayloadProtectionError", "protect_outbox_payload", "unprotect_outbox_payload",
     "EventAuthenticationError", "SignedEventSchedule", "authorize_event_schedule", "sign_event_schedule",
     "verify_event_schedule",
