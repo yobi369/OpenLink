@@ -53,11 +53,11 @@ The federation layer models independently administered domains, bilateral peerin
 
 The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable coordinator accepts a complete event schedule, validates its digest and cursor, and can require an Ed25519 signature plus a persistent producer sequence to prevent forged or replayed schedules. SQLite uses WAL and FULL synchronous commits. A protected payload can be placed in a transactional outbox with the final checkpoint and receipt; the dispatcher retries with a stable idempotency key, requiring the receiver to deduplicate atomically. These are single-host persistence and at-least-once handoff guarantees—not multi-host consensus or exactly-once external effects. A deterministic Raft model now tests quorum and partition safety and can persist each node's term, vote, log and commit index in separate SQLite files. Its transport is still in-memory; it is not a networked multi-host service and is not yet wired to replicate the relay checkpoint store. Abrupt process-exit tests do not prove physical power-loss behavior.
 
-The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
+The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, deployed Internet gateway, production peer-authenticated transport, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
-The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md), and [docs/REPLICATION_RESEARCH.md](docs/REPLICATION_RESEARCH.md) for development workflow and research methodology.
+The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md), [docs/REPLICATION_RESEARCH.md](docs/REPLICATION_RESEARCH.md), plus [docs/POWER_LOSS_VALIDATION.md](docs/POWER_LOSS_VALIDATION.md), for development workflow and research methodology.
 
 ## Responsible-use boundary
 
