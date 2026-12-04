@@ -64,9 +64,8 @@ def test_invalid_key_sizes_are_rejected():
         sign_event_schedule("operator-a", 1, 100, 200, sample_events(), b"short")
 
 
-def test_expired_schedule_can_be_cryptographically_verified_only_when_caller_allows_it():
+def test_public_verifier_never_bypasses_schedule_expiry():
     private, public = keypair()
     envelope = sign_event_schedule("operator-a", 1, 100, 200, sample_events(), private)
-    assert verify_event_schedule(
-        envelope, {"operator-a": public}, now=250, allow_expired=True,
-    )
+    with pytest.raises(EventAuthenticationError, match="validity window"):
+        verify_event_schedule(envelope, {"operator-a": public}, now=250)
