@@ -57,7 +57,7 @@ The packet and benchmark engines use synthetic discrete-time experiments. No liv
 
 ## Development
 
-The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md), [docs/REPLICATION_RESEARCH.md](docs/REPLICATION_RESEARCH.md), plus [docs/POWER_LOSS_VALIDATION.md](docs/POWER_LOSS_VALIDATION.md), for development workflow and research methodology.
+The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md), [docs/REPLICATION_RESEARCH.md](docs/REPLICATION_RESEARCH.md), [docs/MULTI_HOST_RAFT_VALIDATION.md](docs/MULTI_HOST_RAFT_VALIDATION.md), and [docs/POWER_LOSS_VALIDATION.md](docs/POWER_LOSS_VALIDATION.md), for development workflow and research methodology.
 
 ## Responsible-use boundary
 
