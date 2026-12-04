@@ -123,6 +123,13 @@ class SQLiteCheckpointStore:
                 "ALTER TABLE relay_checkpoints ADD COLUMN event_schedule_hash TEXT"
             )
         self._connection.execute("""
+            CREATE TABLE IF NOT EXISTS authenticated_schedule_sequences (
+                producer_id TEXT PRIMARY KEY,
+                sequence INTEGER NOT NULL CHECK(sequence > 0),
+                schedule_digest TEXT NOT NULL
+            )
+        """)
+        self._connection.execute("""
             CREATE TABLE IF NOT EXISTS delivered_messages (
                 message_id TEXT PRIMARY KEY,
                 checkpoint_version INTEGER NOT NULL,
@@ -249,6 +256,48 @@ class SQLiteCheckpointStore:
             return StoredRecoveryState(
                 checkpoint, row[0], row[1], seen, row[2] == "delivered", row[4]
             )
+
+
+    def accept_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> None:
+        """Persist a producer's monotonic sequence; identical retries are idempotent."""
+        if not isinstance(producer_id, str) or not producer_id.strip():
+            raise ValueError("producer_id must not be empty")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("sequence must be a positive integer")
+        if (
+            not isinstance(schedule_digest, str) or len(schedule_digest) != 64
+            or any(char not in "0123456789abcdef" for char in schedule_digest)
+        ):
+            raise ValueError("schedule_digest must be a lowercase SHA-256 hex digest")
+        with self._lock:
+            connection = self._connection
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                row = connection.execute(
+                    "SELECT sequence, schedule_digest FROM authenticated_schedule_sequences "
+                    "WHERE producer_id = ?", (producer_id,)
+                ).fetchone()
+                if row is not None:
+                    current_sequence, current_digest = row
+                    if sequence < current_sequence:
+                        raise ValueError("authenticated event schedule replay detected")
+                    if sequence == current_sequence:
+                        if schedule_digest != current_digest:
+                            raise ValueError("producer sequence was reused for different event content")
+                        connection.execute("COMMIT")
+                        return
+                connection.execute("""
+                    INSERT INTO authenticated_schedule_sequences
+                        (producer_id, sequence, schedule_digest) VALUES (?, ?, ?)
+                    ON CONFLICT(producer_id) DO UPDATE SET
+                        sequence=excluded.sequence, schedule_digest=excluded.schedule_digest
+                """, (producer_id, sequence, schedule_digest))
+                connection.execute("COMMIT")
+            except Exception:
+                connection.execute("ROLLBACK")
+                raise
 
     def is_delivered(self, message_id: str) -> bool:
         with self._lock:
