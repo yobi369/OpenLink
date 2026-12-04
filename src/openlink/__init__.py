@@ -1,5 +1,9 @@
 """OpenLink federated network resilience research simulator."""
 
+from .active_route_experiment import (
+    ActiveRouteConfig, ActiveRouteReport, ActiveRouteTrial,
+    active_route_report_to_json, run_active_route_sweep, run_active_route_trial,
+)
 from .benchmark import (
     BenchmarkConfig, BenchmarkReport, BenchmarkSweepPoint, BenchmarkSweepReport,
     benchmark_sweep_to_json, benchmark_to_csv, benchmark_to_json,
@@ -23,6 +27,8 @@ from .topology import NetworkTopology, NoRouteError
 from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_traffic_workload
 
 __all__ = [
+    "ActiveRouteConfig", "ActiveRouteReport", "ActiveRouteTrial",
+    "active_route_report_to_json", "run_active_route_sweep", "run_active_route_trial",
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
     "DeliveryRecord", "ExperimentResult", "ExperimentSummary", "FailureScenario",
     "Link", "LinkEvent", "Message", "NetworkTopology", "Node", "NoRouteError",
