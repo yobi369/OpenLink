@@ -93,7 +93,7 @@ def run_durable_federation_recovery(
             delivered=result.delivered,
             event_schedule_hash=digest,
             outbox_destination=message.destination if result.delivered and protected_outbox_payload is not None else None,
-            protected_outbox_payload=protected_outbox_payload,
+            protected_outbox_payload=protected_outbox_payload if result.delivered else None,
             outbox_idempotency_key=message.message_id if result.delivered and protected_outbox_payload is not None else None,
         )
         return DurableRecoveryOutcome(result, version, cursor, False)
@@ -135,7 +135,7 @@ def run_durable_federation_recovery(
         delivered=result.delivered,
         event_schedule_hash=digest,
         outbox_destination=message.destination if result.delivered and protected_outbox_payload is not None else None,
-        protected_outbox_payload=protected_outbox_payload,
+        protected_outbox_payload=protected_outbox_payload if result.delivered else None,
         outbox_idempotency_key=message.message_id if result.delivered and protected_outbox_payload is not None else None,
     )
     return DurableRecoveryOutcome(result, version, cursor, True)
