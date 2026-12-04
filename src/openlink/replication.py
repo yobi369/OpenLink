@@ -114,7 +114,17 @@ class ReplicatedCheckpointStore:
                     if current_version is not None and current_version > target_version:
                         continue
                     if current_version == target_version:
-                        if _encode(current.checkpoint) != command["checkpoint_json"]:
+                        inconsistent = (
+                            _encode(current.checkpoint) != command["checkpoint_json"]
+                            or current.event_cursor != command["event_cursor"]
+                            or current.event_schedule_hash != command["event_schedule_hash"]
+                            or current.delivered != command["delivered"]
+                        )
+                        if command["outbox_idempotency_key"] is not None:
+                            inconsistent = inconsistent or (
+                                store.outbox_status(message_id) is None
+                            )
+                        if inconsistent:
                             raise ReplicatedStateDivergenceError(
                                 f"{node_id} checkpoint differs from committed log at entry {entry.index}"
                             )
