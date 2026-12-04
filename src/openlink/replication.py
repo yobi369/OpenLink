@@ -88,6 +88,10 @@ class ReplicatedCheckpointStore:
         if self.cluster.leader_id is None:
             raise RuntimeError("a Raft leader must be elected before accepting a signed schedule")
         selected = self.cluster.leader_id
+        if self.stores[selected].has_authenticated_schedule(
+            producer_id, sequence, schedule_digest,
+        ):
+            return
         self.stores[selected].validate_authenticated_schedule(
             producer_id, sequence, schedule_digest,
         )
