@@ -29,6 +29,7 @@ The implementation focuses on reproducible, deterministic network simulation:
 13. Authenticate event schedules with Ed25519 producer signatures, validity windows, and durable monotonic producer sequence checks.
 14. Commit protected delivery payloads to a SQLite transactional outbox alongside the terminal checkpoint and local deduplication receipt.
 15. Dispatch outbox records with leases and stable receiver idempotency keys; use WAL mode and FULL synchronous commits.
+16. Exercise a deterministic Raft protocol model under majority/minority partitions, leader replacement, and conflicting uncommitted log suffixes.
 
 The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
@@ -49,13 +50,13 @@ The federation layer models independently administered domains, bilateral peerin
 
 **Important security limitation:** Ed25519 authenticates signed event schedules against explicitly configured trusted public keys; it does not prove that a producer is authorized to change every target domain. Operator IDs and peering approvals remain simulation policy inputs, not signed federation agreements. The relay itself does not yet implement mutual peer authentication, end-to-end message encryption, or production key management.
 
-The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable coordinator accepts a complete event schedule, validates its digest and cursor, and can require an Ed25519 signature plus a persistent producer sequence to prevent forged or replayed schedules. SQLite uses WAL and FULL synchronous commits. A protected payload can be placed in a transactional outbox with the final checkpoint and receipt; the dispatcher retries with a stable idempotency key, requiring the receiver to deduplicate atomically. These are single-host persistence and at-least-once handoff guarantees—not multi-host consensus or exactly-once external effects. Abrupt process-exit tests do not prove physical power-loss behavior.
+The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable coordinator accepts a complete event schedule, validates its digest and cursor, and can require an Ed25519 signature plus a persistent producer sequence to prevent forged or replayed schedules. SQLite uses WAL and FULL synchronous commits. A protected payload can be placed in a transactional outbox with the final checkpoint and receipt; the dispatcher retries with a stable idempotency key, requiring the receiver to deduplicate atomically. These are single-host persistence and at-least-once handoff guarantees—not multi-host consensus or exactly-once external effects. A deterministic Raft model now tests quorum and partition safety, but it is in-memory, not networked or persistent, and is not yet wired to replicate SQLite checkpoints. Abrupt process-exit tests do not prove physical power-loss behavior.
 
 The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
-The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md) for development workflow and research methodology.
+The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md), and [docs/REPLICATION_RESEARCH.md](docs/REPLICATION_RESEARCH.md) for development workflow and research methodology.
 
 ## Responsible-use boundary
 
