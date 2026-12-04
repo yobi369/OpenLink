@@ -13,10 +13,13 @@ cursors are rejected.
 `SignedEventSchedule` signs the canonical schedule envelope using Ed25519.
 The envelope includes producer ID, monotonically increasing sequence, issue
 time, expiry, and ordered events. The verifier checks an explicitly configured
-trusted public key, signature, and validity window. The SQLite store remembers
-the highest accepted sequence per producer. Repeating the exact same sequence
-and digest is allowed for crash recovery; an older sequence or same-sequence
-different content is rejected.
+trusted public key, signature, and validity window. A separate producer scope
+map must authorize every event target and peer resource. The SQLite store keeps
+per-producer accepted sequence history and a high-water mark. Repeating an exact
+previously accepted sequence/digest is allowed for crash recovery, even after a
+newer schedule is accepted; an older never-before-accepted sequence or a reused
+sequence with different content is rejected. An already accepted schedule can
+be resumed after its admission expiry, but a new expired schedule cannot be admitted.
 
 This authenticates the origin of the schedule relative to the configured key.
 It does not prove that the producer is authorized to modify a particular domain.
