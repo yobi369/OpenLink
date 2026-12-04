@@ -6,6 +6,7 @@ on:
       - "src/openlink/security.py"
       - "src/openlink/storage.py"
       - "src/openlink/raft.py"
+      - "src/openlink/replication.py"
       - "src/openlink/durable_recovery.py"
       - "src/openlink/outbox.py"
       - "src/openlink/payload_crypto.py"
@@ -13,6 +14,7 @@ on:
       - "tests/test_authenticated_recovery.py"
       - "tests/test_storage_hardening.py"
       - "tests/test_raft.py"
+      - "tests/test_replication.py"
       - "tests/test_outbox.py"
       - "tests/test_payload_crypto.py"
       - "pyproject.toml"
@@ -24,7 +26,7 @@ permissions:
 jobs:
   signatures:
     runs-on: ubuntu-latest
-    timeout-minutes: 17
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
