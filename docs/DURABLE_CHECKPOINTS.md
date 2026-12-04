@@ -43,6 +43,10 @@ operational monitoring.
 
 ## Explicit limitations
 
-SQLite remains a single-host database. It is not a replicated log, consensus
-protocol, multi-region store, or high-availability cluster. See
-`docs/REPLICATION_RESEARCH.md` for the separate consensus research boundary.
+Each `SQLiteCheckpointStore` remains local to one node. `ReplicatedCheckpointStore`
+now commits checkpoint snapshots and producer sequence updates through the Raft
+research log, then applies committed commands to reachable per-node SQLite stores.
+The Raft transport is still in-memory, so this is a replicated-cluster simulation,
+not a deployed multi-host high-availability service. Outbox lease/ack status is
+local to the active leader; failover may cause redelivery, which must be deduplicated
+by the receiver using the stable idempotency key. See `docs/REPLICATION_RESEARCH.md`.
