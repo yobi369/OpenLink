@@ -104,3 +104,17 @@ def test_uncommitted_minority_entry_is_not_promoted_after_restart(tmp_path):
         assert [entry.command for entry in restarted.committed_entries("n1")] == [
             b"majority-committed", b"following-entry",
         ]
+
+
+def test_persisted_raft_state_rejects_commit_index_beyond_log(tmp_path):
+    paths = {node: str(tmp_path / f"{node}.sqlite3") for node in ("n1", "n2", "n3")}
+    with RaftCluster(("n1", "n2", "n3"), storage_paths=paths) as raft:
+        raft.elect("n1")
+        raft.propose(b"committed")
+    import sqlite3
+    connection = sqlite3.connect(paths["n1"])
+    connection.execute("UPDATE raft_state SET commit_index=9 WHERE singleton=1")
+    connection.commit()
+    connection.close()
+    with pytest.raises(Exception, match="persisted Raft"):
+        RaftCluster(("n1", "n2", "n3"), storage_paths=paths)
