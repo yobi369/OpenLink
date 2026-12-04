@@ -27,12 +27,14 @@ This is an at-least-once handoff. A crash after the remote side effect but befor
 local acknowledgement can cause a retry. The remote receiver must atomically
 deduplicate the idempotency key with its own side effect. Without receiver-side
 idempotency or a shared distributed transaction, exactly-once external effects
-cannot be guaranteed. The outbox does not encrypt payloads itself; callers must
-protect payloads before persistence and manage keys outside this store.
+cannot be guaranteed. The outbox does not encrypt payloads itself; callers can use the AES-256-GCM
+helpers in `openlink.payload_crypto` to encrypt payloads and bind ciphertext to
+the message ID and destination as authenticated associated data. Encryption keys
+must be managed outside this store (preferably by a KMS or protected secret store).
 
 ## Crash validation
 
-Tests verify WAL/FULL configuration, rollback of outbox insertion failures,
+Tests verify WAL/FULL/fullfsync configuration, rollback of outbox insertion failures,
 lease recovery, stable idempotency keys, and reopening after abrupt process
 termination immediately after a committed transaction. Process termination is
 not equivalent to physical power removal. A real deployment still requires
