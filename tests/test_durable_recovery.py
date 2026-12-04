@@ -63,7 +63,9 @@ def test_repeated_process_restarts_equal_uninterrupted_execution(tmp_path):
     assert outcome.result.retry_count == expected.retry_count
     assert outcome.result.route_changes == expected.route_changes
     assert outcome.result.delivered_step == expected.delivered_step
-    assert outcome.next_event_index == len(events)
+    assert outcome.next_event_index == sum(
+        event.step <= expected.delivered_step for event in events
+    )
 
 
 def test_changed_event_schedule_is_rejected_after_restart(tmp_path):
