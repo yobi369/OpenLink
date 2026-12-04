@@ -22,7 +22,7 @@ The implementation focuses on reproducible, deterministic network simulation:
 6. Apply message expiry, duplicate suppression, and simulated delivery receipts.
 7. Model bounded FIFO queues, store-and-forward traffic, MTU-bounded fragmentation, and reassembly.
 8. Inject scheduled link degradation, outages, recovery, bandwidth changes, and packet loss.
-9. Compare adaptive routing and fixed-route baselines under identical seeded workloads and event schedules.
+9. Compare adaptive routing and fixed-route baselines under identical seeded workloads and event schedules.\n10. Simulate federation peering withdrawal, domain outages, resumable relay checkpoints, and policy-checked recovery.
 
 The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
@@ -37,13 +37,13 @@ The packet engine is a discrete-time research abstraction, not a complete wire-c
 
 ## Current status
 
-**Stage:** deterministic topology and routing, seeded resilience experiments, three synthetic topology families, packet/failure simulation, repeated-seed benchmarks, policy-constrained federation, and synchronous multi-domain message relay.
+**Stage:** deterministic topology and routing, seeded resilience experiments, three synthetic topology families, packet/failure simulation, repeated-seed benchmarks, policy-constrained federation, multi-domain message relay, and resumable federation failure/recovery simulation.
 
 The federation layer models independently administered domains, bilateral peering approvals, enabled/disabled state, message-size limits, and policy-constrained route selection. The relay layer forwards a message envelope across the selected route, records payload-free hop and boundary decisions, rejects expired or previously delivered message IDs, and returns an in-memory delivery receipt.
 
 **Important security limitation:** operator IDs and peering approvals are simulation policy inputs, not cryptographic proof of identity or consent. Delivery receipts are not signed. The relay does not implement peer authentication, signed agreements, encryption, integrity protection, persistent deduplication, or production key management.
 
-The relay is synchronous and uses a stable topology/policy snapshot. It does not yet model durable partial relay state, peering withdrawal mid-hop, concurrent topology changes, or intermediate-node crashes. These are planned research experiments.
+The synchronous relay API remains a stable-snapshot baseline. The recovery engine separately models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable in-memory hop checkpoints. Checkpoints are not durable storage, and an unavailable domain holding the message prevents forwarding until recovery.
 
 The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 

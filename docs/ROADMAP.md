@@ -18,8 +18,9 @@
 - [x] Relay messages across multiple policy-approved domains.
 - [x] Record payload-free per-hop and per-boundary decisions.
 - [x] Add message expiry, duplicate suppression, and simulated delivery receipts.
-- [ ] Evaluate federation under peering withdrawal and intermediate-domain outages.
-- [ ] Add persistent relay state and recovery after relay restart.
+- [x] Evaluate federation under scheduled peering withdrawal and intermediate-domain outages.
+- [x] Add resumable in-memory relay checkpoints and recovery between simulation calls.
+- [ ] Add durable storage, crash-consistency, and concurrent relay recovery.
 - [ ] Define authenticated operator identity and agreement lifecycle.
 
 ## Gate 4 — Secure messaging
