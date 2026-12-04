@@ -27,7 +27,7 @@ corruption, stale workers, and network partitions.
 
 ## Controls still required for production
 
-- Domain-scoped authorization of each signed event and agreement.
+- Cryptographically signed federation agreements and a complete operator identity/authorization lifecycle (event-target scopes are implemented as configured policy).
 - Key provisioning, rotation, revocation, secure storage, and recovery.
 - Mutual peer authentication and end-to-end message encryption/integrity.
 - Networked consensus across independently hosted nodes, authenticated transport, membership management, and durable quorum operation.
