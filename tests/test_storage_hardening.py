@@ -25,6 +25,8 @@ def test_store_enables_wal_and_full_synchronous_mode(tmp_path):
     with SQLiteCheckpointStore(tmp_path / "durability.sqlite3") as store:
         assert store._connection.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
         assert store._connection.execute("PRAGMA synchronous").fetchone()[0] == 2
+        assert store._connection.execute("PRAGMA fullfsync").fetchone()[0] == 1
+        assert store._connection.execute("PRAGMA checkpoint_fullfsync").fetchone()[0] == 1
 
 
 def test_outbox_is_committed_with_terminal_checkpoint_and_receipt(tmp_path):
