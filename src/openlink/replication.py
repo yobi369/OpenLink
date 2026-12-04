@@ -1,0 +1,181 @@
+"""Replicated checkpoint state machine driven by the Raft research cluster.
+
+Each simulated replica owns an independent Raft SQLite database and an
+independent SQLiteCheckpointStore. Committed log commands are applied locally
+and idempotently. The transport remains in-memory; this is not multi-host service
+code.
+"""
+from __future__ import annotations
+
+import base64
+import json
+from pathlib import Path
+from typing import Mapping
+
+from .raft import RaftCluster
+from .recovery import RecoveryCheckpoint
+from .storage import SQLiteCheckpointStore, _decode, _encode
+
+
+class ReplicatedStateDivergenceError(RuntimeError):
+    """A replica's local checkpoint does not match its committed Raft log."""
+
+
+class ReplicatedCheckpointStore:
+    """Replicate checkpoint snapshots through a majority-committed Raft log."""
+
+    def __init__(
+        self,
+        node_ids: tuple[str, ...],
+        *,
+        raft_database_paths: Mapping[str, str | Path],
+        checkpoint_database_paths: Mapping[str, str | Path],
+    ) -> None:
+        expected = set(node_ids)
+        if set(raft_database_paths) != expected or set(checkpoint_database_paths) != expected:
+            raise ValueError("each node requires one independent Raft and checkpoint database")
+        self.cluster = RaftCluster(
+            node_ids, storage_paths={key: str(value) for key, value in raft_database_paths.items()},
+        )
+        self.stores = {
+            key: SQLiteCheckpointStore(value) for key, value in checkpoint_database_paths.items()
+        }
+
+    def close(self) -> None:
+        for store in self.stores.values():
+            store.close()
+        self.cluster.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
+
+    def elect(self, node_id: str) -> str:
+        return self.cluster.elect(node_id)
+
+    def set_partitions(self, groups: tuple[tuple[str, ...], ...]) -> None:
+        self.cluster.set_partitions(groups)
+
+    def heal(self) -> None:
+        self.cluster.heal()
+
+    def load(self, node_id: str, message_id: str):
+        return self.stores[node_id].load(message_id)
+
+    def _command(
+        self,
+        checkpoint: RecoveryCheckpoint,
+        expected_version: int | None,
+        event_cursor: int,
+        delivered: bool,
+        event_schedule_hash: str | None,
+        outbox_destination: str | None,
+        protected_outbox_payload: bytes | None,
+        outbox_idempotency_key: str | None,
+    ) -> bytes:
+        target_version = 1 if expected_version is None else expected_version + 1
+        document = {
+            "schema": "openlink.checkpoint-command.v1",
+            "message_id": checkpoint.message_id,
+            "expected_version": expected_version,
+            "target_version": target_version,
+            "checkpoint_json": _encode(checkpoint),
+            "event_cursor": event_cursor,
+            "delivered": delivered,
+            "event_schedule_hash": event_schedule_hash,
+            "outbox_destination": outbox_destination,
+            "protected_outbox_payload": (
+                base64.b64encode(protected_outbox_payload).decode("ascii")
+                if protected_outbox_payload is not None else None
+            ),
+            "outbox_idempotency_key": outbox_idempotency_key,
+        }
+        return json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+    def _apply_committed(self) -> int:
+        applied = 0
+        for node_id in self.cluster.nodes:
+            store = self.stores[node_id]
+            for entry in self.cluster.committed_entries(node_id):
+                try:
+                    command = json.loads(entry.command)
+                    if command["schema"] != "openlink.checkpoint-command.v1":
+                        raise ValueError("unknown command schema")
+                    checkpoint = _decode(command["checkpoint_json"])
+                    message_id = command["message_id"]
+                    target_version = command["target_version"]
+                    expected_version = command["expected_version"]
+                    if checkpoint.message_id != message_id:
+                        raise ValueError("checkpoint message ID mismatch")
+                    current = store.load(message_id)
+                    current_version = current.version if current else None
+                    if current_version is not None and current_version > target_version:
+                        continue
+                    if current_version == target_version:
+                        if _encode(current.checkpoint) != command["checkpoint_json"]:
+                            raise ReplicatedStateDivergenceError(
+                                f"{node_id} checkpoint differs from committed log at entry {entry.index}"
+                            )
+                        continue
+                    if current_version != expected_version:
+                        raise ReplicatedStateDivergenceError(
+                            f"{node_id} expected checkpoint version {expected_version}, "
+                            f"found {current_version}"
+                        )
+                    protected = command["protected_outbox_payload"]
+                    protected_bytes = base64.b64decode(protected, validate=True) if protected else None
+                    store.save(
+                        checkpoint,
+                        expected_version=expected_version,
+                        event_cursor=command["event_cursor"],
+                        delivered=command["delivered"],
+                        event_schedule_hash=command["event_schedule_hash"],
+                        outbox_destination=command["outbox_destination"],
+                        protected_outbox_payload=protected_bytes,
+                        outbox_idempotency_key=command["outbox_idempotency_key"],
+                    )
+                    applied += 1
+                except ReplicatedStateDivergenceError:
+                    raise
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    raise ReplicatedStateDivergenceError(
+                        f"invalid committed checkpoint command at log entry {entry.index}"
+                    ) from exc
+        return applied
+
+    def synchronize(self) -> int:
+        """Catch up reachable replicas and apply their committed checkpoint commands."""
+        self.cluster.synchronize()
+        return self._apply_committed()
+
+    def save(
+        self,
+        checkpoint: RecoveryCheckpoint,
+        *,
+        expected_version: int | None,
+        event_cursor: int = 0,
+        delivered: bool = False,
+        event_schedule_hash: str | None = None,
+        outbox_destination: str | None = None,
+        protected_outbox_payload: bytes | None = None,
+        outbox_idempotency_key: str | None = None,
+    ) -> int:
+        """Commit a checkpoint command to a quorum, then apply it to reachable replicas."""
+        leader_id = self.cluster.leader_id
+        if leader_id is None:
+            raise RuntimeError("a Raft leader must be elected before replicated save")
+        leader_state = self.stores[leader_id].load(checkpoint.message_id)
+        leader_version = leader_state.version if leader_state else None
+        if leader_version != expected_version:
+            raise ReplicatedStateDivergenceError(
+                f"leader checkpoint version is {leader_version}, expected {expected_version}"
+            )
+        command = self._command(
+            checkpoint, expected_version, event_cursor, delivered, event_schedule_hash,
+            outbox_destination, protected_outbox_payload, outbox_idempotency_key,
+        )
+        self.cluster.propose(command)
+        self._apply_committed()
+        return 1 if expected_version is None else expected_version + 1
