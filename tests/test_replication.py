@@ -171,3 +171,20 @@ def test_authenticated_durable_recovery_uses_replicated_checkpoint_store(tmp_pat
         assert all(
             replicated.load(node, "recovery-001").delivered for node in nodes
         )
+
+
+def test_invalid_checkpoint_command_is_rejected_before_quorum_commit(tmp_path):
+    nodes, raft_paths, checkpoint_paths = paths(tmp_path)
+    with ReplicatedCheckpointStore(
+        nodes, raft_database_paths=raft_paths,
+        checkpoint_database_paths=checkpoint_paths,
+    ) as replicated:
+        replicated.elect("n1")
+        checkpoint = paused()
+        before = len(replicated.cluster.nodes["n1"].log)
+        with pytest.raises(ValueError, match="event_cursor"):
+            replicated.save(
+                checkpoint, expected_version=None, event_cursor=-1,
+            )
+        assert len(replicated.cluster.nodes["n1"].log) == before
+        assert all(replicated.load(node, "recovery-001") is None for node in nodes)
