@@ -17,14 +17,14 @@ The implementation focuses on reproducible, deterministic network simulation:
 1. Model nodes, administrative domains, and link state.
 2. Register independently administered domains and explicit bilateral peering agreements.
 3. Enforce domain admission, peering approval, and message-size policy during route selection.
-4. Select deterministic minimum-latency paths that satisfy the configured federation policies.
-5. Deliver messages over available paths.
-6. Model bounded FIFO queues, store-and-forward relaying, shared per-tick link byte budgets, retries, and expiry.
-7. Fragment payloads into MTU-bounded packets and reassemble complete messages at the destination.
+4. Select deterministic minimum-latency paths that satisfy configured federation policies.
+5. Relay message envelopes across multiple approved domains with per-hop audit traces.
+6. Apply message expiry, duplicate suppression, and simulated delivery receipts.
+7. Model bounded FIFO queues, store-and-forward traffic, MTU-bounded fragmentation, and reassembly.
 8. Inject scheduled link degradation, outages, recovery, bandwidth changes, and packet loss.
 9. Compare adaptive routing and fixed-route baselines under identical seeded workloads and event schedules.
 
-The packet engine is a discrete-time research abstraction. It models MTU-bounded fragmentation and message reassembly, not a complete wire-compatible IPv4/IPv6 stack: IP identification/fragment-offset fields, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
+The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
 ## Research principles
 
@@ -37,15 +37,15 @@ The packet engine is a discrete-time research abstraction. It models MTU-bounded
 
 ## Current status
 
-**Stage:** Deterministic topology and routing, seeded failure experiments, three synthetic topology families, bounded message traffic, an MTU-aware packet/failure simulation engine, repeated-seed packet resilience benchmarks, and a policy-constrained federation foundation.
+**Stage:** deterministic topology and routing, seeded resilience experiments, three synthetic topology families, packet/failure simulation, repeated-seed benchmarks, policy-constrained federation, and synchronous multi-domain message relay.
 
-The federation foundation models independent domain records, bilateral peering approvals, enabled/disabled domains, per-domain and per-agreement message-size limits, and deterministic route selection that excludes unapproved cross-domain links. A longer permitted path can be selected when the shortest path crosses a boundary without an active bilateral agreement. Decisions include a route or a denial reason and the domain boundaries crossed.
+The federation layer models independently administered domains, bilateral peering approvals, enabled/disabled state, message-size limits, and policy-constrained route selection. The relay layer forwards a message envelope across the selected route, records payload-free hop and boundary decisions, rejects expired or previously delivered message IDs, and returns an in-memory delivery receipt.
 
-**Important security limitation:** federation approvals are simulated administrative policy inputs, not cryptographic proof of operator identity. This milestone does not implement peer authentication, signed agreements, encryption, integrity protection, replay protection, or production key management.
+**Important security limitation:** operator IDs and peering approvals are simulation policy inputs, not cryptographic proof of identity or consent. Delivery receipts are not signed. The relay does not implement peer authentication, signed agreements, encryption, integrity protection, persistent deduplication, or production key management.
 
-The packet engine supports payload fragmentation under a configured MTU, packet-level serialization and reassembly, scheduled link availability/bandwidth/loss changes, preserved partial serialization across outages, timeout-based retransmission, bounded packet queues, and fixed-versus-adaptive route comparison. Reports include packet delivery, queue depth by step, retransmission bytes, and simulated recovery steps. All counters are discrete simulation measurements, not wall-clock network measurements.
+The relay is synchronous and uses a stable topology/policy snapshot. It does not yet model durable partial relay state, peering withdrawal mid-hop, concurrent topology changes, or intermediate-node crashes. These are planned research experiments.
 
-The benchmark suites use synthetic, discrete-time experiments: no live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
+The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
