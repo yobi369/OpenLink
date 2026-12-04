@@ -109,7 +109,8 @@ def test_unapproved_alternative_is_never_used():
         tuple(
             PeeringAgreement(item.domain_a, item.domain_b, item.approved_by_a,
                              item.approved_by_b, enabled=False)
-            if item.domain_pair == ("delta", "gamma") else item
+            if item.domain_pair in {("delta", "gamma"), ("beta", "delta"), ("beta", "gamma")}
+            else item
             for item in registry.agreements
         ),
     )
