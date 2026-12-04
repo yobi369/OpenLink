@@ -67,6 +67,7 @@ def run_durable_federation_recovery(
     events: tuple[FederationFailureEvent, ...] = (),
     *,
     max_step: int | None = None,
+    protected_outbox_payload: bytes | None = None,
 ) -> DurableRecoveryOutcome:
     """Run or resume recovery using the full immutable event schedule.
 
@@ -91,6 +92,9 @@ def run_durable_federation_recovery(
             event_cursor=cursor,
             delivered=result.delivered,
             event_schedule_hash=digest,
+            outbox_destination=message.destination if result.delivered and protected_outbox_payload is not None else None,
+            protected_outbox_payload=protected_outbox_payload,
+            outbox_idempotency_key=message.message_id if result.delivered and protected_outbox_payload is not None else None,
         )
         return DurableRecoveryOutcome(result, version, cursor, False)
 
@@ -130,6 +134,9 @@ def run_durable_federation_recovery(
         event_cursor=cursor,
         delivered=result.delivered,
         event_schedule_hash=digest,
+        outbox_destination=message.destination if result.delivered and protected_outbox_payload is not None else None,
+        protected_outbox_payload=protected_outbox_payload,
+        outbox_idempotency_key=message.message_id if result.delivered and protected_outbox_payload is not None else None,
     )
     return DurableRecoveryOutcome(result, version, cursor, True)
 
@@ -145,6 +152,7 @@ def run_authenticated_durable_federation_recovery(
     *,
     now: int,
     max_step: int | None = None,
+    protected_outbox_payload: bytes | None = None,
 ) -> DurableRecoveryOutcome:
     """Authenticate, anti-replay-check, and durably execute a signed event schedule.
 
