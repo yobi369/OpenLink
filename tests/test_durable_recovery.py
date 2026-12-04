@@ -184,3 +184,67 @@ def test_existing_sqlite_schema_is_migrated_without_losing_checkpoint_rows(tmp_p
             )
         }
         assert "event_schedule_hash" in columns
+
+
+def test_checkpoint_cursor_tampering_is_detected_before_resume(tmp_path):
+    events = schedule()
+    with SQLiteCheckpointStore(tmp_path / "tampered-cursor.sqlite3") as store:
+        run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events, max_step=2,
+        )
+        store._connection.execute(
+            "UPDATE relay_checkpoints SET event_cursor = 0 WHERE message_id = ?",
+            ("recovery-001",),
+        )
+        with pytest.raises(ValueError, match="inconsistent"):
+            run_durable_federation_recovery(
+                store, make_topology(), make_registry(), make_message(), events,
+            )
+
+
+def test_two_workers_racing_same_event_cursor_have_one_committer(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    events = (
+        FederationFailureEvent(0, "link_down", "a", "b"),
+        FederationFailureEvent(2, "link_up", "a", "b"),
+    )
+    topology = NetworkTopology()
+    for node, domain in (("a", "alpha"), ("b", "beta"), ("c", "gamma")):
+        topology.add_node(Node(node, domain))
+    topology.add_link(Link("a", "b", 1, 10))
+    topology.add_link(Link("b", "c", 1, 10))
+    database = tmp_path / "two-workers.sqlite3"
+    with SQLiteCheckpointStore(database) as initial:
+        first = run_durable_federation_recovery(
+            initial, topology, make_registry(), make_message(), events, max_step=1,
+        )
+        assert first.result.status == "paused"
+
+    stores = (SQLiteCheckpointStore(database), SQLiteCheckpointStore(database))
+    barrier = Barrier(2)
+
+    def resume(store):
+        barrier.wait(timeout=5)
+        try:
+            return run_durable_federation_recovery(
+                store, topology, make_registry(), make_message(), events, max_step=2,
+            )
+        except Exception as exc:
+            return exc
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(resume, stores))
+        assert sum(not isinstance(item, Exception) for item in outcomes) == 1
+        conflicts = [item for item in outcomes if isinstance(item, Exception)]
+        from openlink.storage import CheckpointConflictError
+        assert len(conflicts) == 1
+        assert isinstance(conflicts[0], CheckpointConflictError)
+        state = stores[0].load("recovery-001")
+        assert state.version == 2
+        assert state.event_cursor == 1
+    finally:
+        for store in stores:
+            store.close()
