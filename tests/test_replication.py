@@ -103,3 +103,71 @@ def test_replicated_log_and_checkpoint_state_survive_cluster_restart(tmp_path):
         assert all(
             restarted.load(node, "recovery-001").version == 1 for node in nodes
         )
+
+
+def test_signed_producer_replay_state_is_quorum_replicated(tmp_path):
+    nodes, raft_paths, checkpoint_paths = paths(tmp_path)
+    with ReplicatedCheckpointStore(
+        nodes, raft_database_paths=raft_paths,
+        checkpoint_database_paths=checkpoint_paths,
+    ) as replicated:
+        replicated.elect("n1")
+        replicated.accept_authenticated_schedule("operator-a", 1, "a" * 64)
+        assert all(
+            replicated.stores[node].has_authenticated_schedule(
+                "operator-a", 1, "a" * 64,
+            )
+            for node in nodes
+        )
+        replicated.set_partitions((("n1",), ("n2", "n3")))
+        replicated.cluster.leader_id = None
+        replicated.elect("n2")
+        replicated.accept_authenticated_schedule("operator-a", 2, "b" * 64)
+        assert all(
+            replicated.stores[node].has_authenticated_schedule(
+                "operator-a", 2, "b" * 64,
+            )
+            for node in ("n2", "n3")
+        )
+        assert not replicated.stores["n1"].has_authenticated_schedule(
+            "operator-a", 2, "b" * 64,
+        )
+        replicated.heal()
+        replicated.synchronize()
+        assert replicated.stores["n1"].has_authenticated_schedule(
+            "operator-a", 2, "b" * 64,
+        )
+
+
+def test_authenticated_durable_recovery_uses_replicated_checkpoint_store(tmp_path):
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from openlink.durable_recovery import run_authenticated_durable_federation_recovery
+    from openlink.security import sign_event_schedule
+
+    nodes, raft_paths, checkpoint_paths = paths(tmp_path)
+    private = Ed25519PrivateKey.generate()
+    private_bytes = private.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+        serialization.NoEncryption(),
+    )
+    public_bytes = private.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw,
+    )
+    events = ()
+    envelope = sign_event_schedule("operator-a", 1, 10, 100, events, private_bytes)
+    with ReplicatedCheckpointStore(
+        nodes, raft_database_paths=raft_paths,
+        checkpoint_database_paths=checkpoint_paths,
+    ) as replicated:
+        replicated.elect("n1")
+        result = run_authenticated_durable_federation_recovery(
+            replicated, make_topology(), make_registry(), make_message(), envelope,
+            {"operator-a": public_bytes},
+            {"operator-a": frozenset({"a", "b", "c", "alpha", "beta", "gamma"})},
+            now=20,
+        )
+        assert result.result.delivered
+        assert all(
+            replicated.load(node, "recovery-001").delivered for node in nodes
+        )
