@@ -27,8 +27,8 @@ from .packet_benchmark import (
 )
 from .models import DeliveryRecord, Link, Message, Node, Route
 from .recovery import (
-    FederationFailureEvent, FederationRecoveryResult, RecoveryCheckpoint,
-    run_federation_recovery,
+    FederationFailureEvent, FederationRecoveryResult, FederationRecoverySummary,
+    RecoveryCheckpoint, run_federation_recovery, summarize_federation_recovery,
 )
 from .relay import (
     DeliveryReceipt, FederatedMessage, FederatedRelayResult, RelayHopTrace,
@@ -44,7 +44,8 @@ __all__ = [
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
     "FailureScenario", "FederationFailureEvent", "FederationRecoveryResult",
-    "RecoveryCheckpoint", "run_federation_recovery", "FederatedMessage", "FederatedRelayResult", "RelayHopTrace",
+    "FederationRecoverySummary", "RecoveryCheckpoint", "run_federation_recovery",
+    "summarize_federation_recovery", "FederatedMessage", "FederatedRelayResult", "RelayHopTrace",
     "FederationDecision", "FederationDomain", "FederationRegistry", "PeeringAgreement",
     "Link", "LinkEvent", "Message", "NetworkTopology", "Node", "NoRouteError",
     "PacketBenchmarkConfig", "PacketBenchmarkPoint", "PacketBenchmarkReport",
