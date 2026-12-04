@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - research/packet-resilience-results
+      - research/targeted-active-route-failure
     paths:
       - "src/openlink/**"
       - "scripts/run_packet_benchmark.py"
