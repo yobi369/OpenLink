@@ -25,6 +25,7 @@ The implementation focuses on reproducible, deterministic network simulation:
 9. Compare adaptive routing and fixed-route baselines under identical seeded workloads and event schedules.
 10. Simulate federation peering withdrawal, domain outages, resumable relay checkpoints, and policy-checked recovery.
 11. Persist payload-free recovery checkpoints and local deduplication receipts in SQLite, with transactional version checks.
+12. Resume durable recovery from an automatically managed event cursor bound to a SHA-256 digest of the complete immutable event schedule.
 
 The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
@@ -45,13 +46,13 @@ The federation layer models independently administered domains, bilateral peerin
 
 **Important security limitation:** operator IDs and peering approvals are simulation policy inputs, not cryptographic proof of identity or consent. Delivery receipts are not signed. The relay does not implement peer authentication, signed agreements, encryption, integrity protection, or production key management.
 
-The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The SQLite store persists checkpoint metadata and deduplication receipts locally, using optimistic versions and an atomic transaction for final checkpoint/receipt commits. It does not provide distributed consensus, replicated durability, or an exactly-once guarantee for external side effects. The synchronous relay API remains a stable-snapshot baseline.
+The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable recovery coordinator accepts the complete event schedule on every restart, binds it to a SHA-256 digest, validates the next-unapplied event cursor, and atomically persists cursor progress with checkpoint metadata and final deduplication receipts. It does not provide distributed consensus, replicated durability, or an exactly-once guarantee for external side effects. The synchronous relay API remains a stable-snapshot baseline.
 
 The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, Internet gateway, production cryptography, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
-The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), and [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md) for development workflow and research methodology.
+The implementation targets Python 3.11 or newer. See [CONTRIBUTING.md](CONTRIBUTING.md), [docs/FEDERATION_RECOVERY.md](docs/FEDERATION_RECOVERY.md), [docs/DURABLE_CHECKPOINTS.md](docs/DURABLE_CHECKPOINTS.md), and [docs/DURABLE_EVENT_CURSOR.md](docs/DURABLE_EVENT_CURSOR.md) for development workflow and research methodology.
 
 ## Responsible-use boundary
 
