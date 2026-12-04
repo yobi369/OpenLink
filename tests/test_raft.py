@@ -49,11 +49,14 @@ def test_stale_candidate_with_shorter_log_cannot_win_majority():
     raft = cluster()
     raft.elect("n1")
     raft.propose(b"committed-entry")
-    raft.set_partitions((("n1", "n2"), ("n3",)))
+    raft.nodes["n2"].log.clear()
+    raft.nodes["n2"].commit_index = 0
     raft.leader_id = None
     with pytest.raises(NoQuorumError):
         raft.elect("n2")
     assert raft.nodes["n2"].role == "follower"
+    assert raft.nodes["n1"].commit_index == 1
+    assert raft.nodes["n3"].commit_index == 1
 
 
 def test_partition_definition_must_cover_each_node_once():
