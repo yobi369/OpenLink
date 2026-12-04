@@ -16,7 +16,7 @@ from .recovery import (
 )
 from .relay import FederatedMessage
 from .storage import SQLiteCheckpointStore
-from .security import SignedEventSchedule, verify_event_schedule
+from .security import SignedEventSchedule, authorize_event_schedule, verify_event_schedule
 from .topology import NetworkTopology
 
 
@@ -149,6 +149,7 @@ def run_authenticated_durable_federation_recovery(
     message: FederatedMessage,
     envelope: SignedEventSchedule,
     trusted_public_keys: dict[str, bytes],
+    producer_authorizations: dict[str, frozenset[str]],
     *,
     now: int,
     max_step: int | None = None,
@@ -160,7 +161,16 @@ def run_authenticated_durable_federation_recovery(
     identical envelope after a crash is allowed; reusing a sequence for different
     content or presenting an older sequence is rejected.
     """
-    digest = verify_event_schedule(envelope, trusted_public_keys, now=now)
+    digest = verify_event_schedule(
+        envelope, trusted_public_keys, now=now, allow_expired=True,
+    )
+    previously_accepted = store.has_authenticated_schedule(
+        envelope.producer_id, envelope.sequence, digest,
+    )
+    if now >= envelope.expires_at and not previously_accepted:
+        from .security import EventAuthenticationError
+        raise EventAuthenticationError("event schedule is outside its validity window")
+    authorize_event_schedule(envelope, producer_authorizations)
     store.accept_authenticated_schedule(envelope.producer_id, envelope.sequence, digest)
     return run_durable_federation_recovery(
         store, topology, registry, message, envelope.events, max_step=max_step,
