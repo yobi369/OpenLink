@@ -1,0 +1,134 @@
+import pytest
+
+from openlink.durable_recovery import (
+    event_schedule_digest, run_durable_federation_recovery,
+)
+from openlink.recovery import FederationFailureEvent, run_federation_recovery
+from openlink.storage import SQLiteCheckpointStore
+from test_recovery import make_message, make_registry, make_topology
+
+
+def schedule():
+    return (
+        FederationFailureEvent(0, "link_down", "a", "b"),
+        FederationFailureEvent(1, "domain_down", "delta"),
+        FederationFailureEvent(1, "peering_withdraw", "alpha", "delta"),
+        FederationFailureEvent(3, "domain_up", "delta"),
+        FederationFailureEvent(4, "link_up", "a", "b"),
+    )
+
+
+def test_schedule_digest_is_stable_and_order_sensitive():
+    events = schedule()
+    assert event_schedule_digest(events) == event_schedule_digest(tuple(events))
+    assert event_schedule_digest(events) != event_schedule_digest(events[:-1])
+    with pytest.raises(ValueError, match="ordered"):
+        event_schedule_digest((events[1], events[0]))
+
+
+def test_cursor_consumes_all_events_at_same_step_and_leaves_future_events(tmp_path):
+    events = schedule()
+    database = tmp_path / "cursor.sqlite3"
+    with SQLiteCheckpointStore(database) as store:
+        first = run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events, max_step=2,
+        )
+        assert first.result.status == "paused"
+        assert first.result.checkpoint.last_step == 1
+        assert first.next_event_index == 3
+        state = store.load("recovery-001")
+        assert state.event_cursor == 3
+        assert state.event_schedule_hash == event_schedule_digest(events)
+
+
+def test_repeated_process_restarts_equal_uninterrupted_execution(tmp_path):
+    events = schedule()
+    message = make_message()
+    expected = run_federation_recovery(
+        make_topology(), make_registry(), message, events=events,
+    )
+    database = tmp_path / "restart-equivalence.sqlite3"
+    outcome = None
+    for boundary in (1, 2, 3, 4, 5, 6, 7):
+        with SQLiteCheckpointStore(database) as store:
+            outcome = run_durable_federation_recovery(
+                store, make_topology(), make_registry(), message, events,
+                max_step=boundary,
+            )
+        if outcome.result.status == "delivered":
+            break
+    assert outcome is not None
+    assert outcome.result.status == expected.status
+    assert outcome.result.checkpoint == expected.checkpoint
+    assert outcome.result.retry_count == expected.retry_count
+    assert outcome.result.route_changes == expected.route_changes
+    assert outcome.result.delivered_step == expected.delivered_step
+    assert outcome.next_event_index == len(events)
+
+
+def test_changed_event_schedule_is_rejected_after_restart(tmp_path):
+    database = tmp_path / "schedule-mismatch.sqlite3"
+    with SQLiteCheckpointStore(database) as store:
+        run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), schedule(),
+            max_step=1,
+        )
+    changed = schedule()[:-1]
+    with SQLiteCheckpointStore(database) as reopened:
+        with pytest.raises(ValueError, match="does not match"):
+            run_durable_federation_recovery(
+                reopened, make_topology(), make_registry(), make_message(), changed,
+            )
+
+
+def test_cursor_does_not_advance_past_unprocessed_future_event(tmp_path):
+    events = (
+        FederationFailureEvent(2, "domain_down", "beta"),
+        FederationFailureEvent(5, "domain_up", "beta"),
+    )
+    with SQLiteCheckpointStore(tmp_path / "future.sqlite3") as store:
+        first = run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events, max_step=2,
+        )
+        assert first.next_event_index == 0
+        second = run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events, max_step=3,
+        )
+        assert second.next_event_index == 1
+        assert second.result.checkpoint.domains[1].enabled is False
+
+
+def test_delivered_message_restart_is_suppressed_without_new_version(tmp_path):
+    events = ()
+    database = tmp_path / "terminal.sqlite3"
+    with SQLiteCheckpointStore(database) as store:
+        first = run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events,
+        )
+        assert first.result.status == "delivered"
+        second = run_durable_federation_recovery(
+            store, make_topology(), make_registry(), make_message(), events,
+        )
+        assert second.result.status == "duplicate"
+        assert second.checkpoint_version == first.checkpoint_version
+
+
+def test_legacy_checkpoint_without_schedule_digest_is_not_silently_resumed(tmp_path):
+    result = run_federation_recovery(
+        make_topology(), make_registry(), make_message(), max_step=1,
+    )
+    with SQLiteCheckpointStore(tmp_path / "legacy.sqlite3") as store:
+        store.save(result.checkpoint, expected_version=None, event_cursor=0)
+        with pytest.raises(ValueError, match="no event schedule identity"):
+            run_durable_federation_recovery(
+                store, make_topology(), make_registry(), make_message(), (),
+            )
+
+
+def test_events_before_message_creation_are_rejected(tmp_path):
+    with SQLiteCheckpointStore(tmp_path / "before-created.sqlite3") as store:
+        with pytest.raises(ValueError, match="before message creation"):
+            run_durable_federation_recovery(
+                store, make_topology(), make_registry(), make_message(created_step=2),
+                (FederationFailureEvent(1, "domain_down", "beta"),),
+            )
