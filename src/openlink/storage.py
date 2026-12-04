@@ -182,16 +182,19 @@ class SQLiteCheckpointStore:
             connection.execute("BEGIN IMMEDIATE")
             try:
                 row = connection.execute(
-                    "SELECT version, status, event_cursor FROM relay_checkpoints WHERE message_id = ?",
+                    "SELECT version, status, event_cursor, event_schedule_hash FROM relay_checkpoints WHERE message_id = ?",
                     (checkpoint.message_id,),
                 ).fetchone()
                 current_version = row[0] if row else None
                 current_status = row[1] if row else None
                 current_cursor = row[2] if row else None
+                current_schedule_hash = row[3] if row else None
                 if current_status == "delivered":
                     raise DuplicateDeliveryError(
                         f"message already has a terminal delivery checkpoint: {checkpoint.message_id}"
                     )
+                if current_schedule_hash is not None and event_schedule_hash != current_schedule_hash:
+                    raise ValueError("event schedule hash cannot change for an existing checkpoint")
                 if current_cursor is not None and event_cursor < current_cursor:
                     raise ValueError("event_cursor cannot move backwards")
                 if current_version != expected_version:
