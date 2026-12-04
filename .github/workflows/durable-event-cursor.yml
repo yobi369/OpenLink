@@ -25,7 +25,7 @@ permissions:
 jobs:
   cursor-recovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 16
     strategy:
       fail-fast: false
       matrix:
