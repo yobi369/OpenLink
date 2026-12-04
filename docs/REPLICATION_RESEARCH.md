@@ -5,7 +5,10 @@
 `RaftCluster` is a deterministic protocol model for a cluster of at least three
 nodes. It models terms, one-vote-per-term, log freshness during elections,
 AppendEntries consistency, majority commit, minority partition rejection,
-leader replacement, and truncation of conflicting uncommitted suffixes.
+leader replacement, and truncation of conflicting uncommitted suffixes. Each
+node can now persist its own term, vote, log and commit index in an independent
+SQLite database using WAL/FULL synchronization. A restarted cluster restores
+node state and must elect a leader again.
 
 The model is useful for repeatable safety experiments and regression tests. It
 does not open sockets, authenticate node identities, persist Raft term/vote/log
