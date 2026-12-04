@@ -5,9 +5,12 @@ on:
     branches:
       - main
       - research/packet-resilience-results
+      - research/targeted-active-route-failure
     paths:
       - "src/openlink/**"
       - "scripts/run_packet_benchmark.py"
+      - "scripts/run_active_route_benchmark.py"
+      - "tests/**"
       - ".github/workflows/packet-benchmark.yml"
 
 permissions:
@@ -26,6 +29,15 @@ jobs:
         run: python -m pip install .
       - name: Run expanded reproducible matrix
         run: python scripts/run_packet_benchmark.py
+      - name: Run targeted active-route outage matrix
+        run: python scripts/run_active_route_benchmark.py
+      - name: Preserve targeted active-route record
+        uses: actions/upload-artifact@v4
+        with:
+          name: openlink-active-route-outage-${{ github.sha }}
+          path: artifacts/active-route-outage-benchmark.json
+          if-no-files-found: error
+          retention-days: 90
       - name: Preserve raw benchmark record
         uses: actions/upload-artifact@v4
         with:
