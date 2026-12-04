@@ -183,3 +183,42 @@ def test_events_must_be_sorted_and_resume_events_must_be_future_only():
             (FederationFailureEvent(1, "domain_down", "beta"),),
             checkpoint=first.checkpoint,
         )
+
+
+def test_recovery_summary_aggregates_delivery_recovery_and_duplicates():
+    recovered = run_federation_recovery(
+        make_topology(), make_registry(), make_message(message_id="recovered"),
+        (
+            FederationFailureEvent(1, "domain_down", "beta"),
+            FederationFailureEvent(3, "domain_up", "beta"),
+        ),
+    )
+    expired = run_federation_recovery(
+        make_topology(), make_registry(), make_message(message_id="expired", expires_at_step=2),
+        (
+            FederationFailureEvent(0, "peering_withdraw", "alpha", "beta"),
+            FederationFailureEvent(0, "peering_withdraw", "alpha", "delta"),
+        ),
+    )
+    duplicate = run_federation_recovery(
+        make_topology(), make_registry(), make_message(message_id="duplicate"),
+        seen_message_ids=frozenset({"duplicate"}),
+    )
+    from openlink.recovery import summarize_federation_recovery
+
+    summary = summarize_federation_recovery((recovered, expired, duplicate))
+    assert summary.attempted_messages == 3
+    assert summary.delivered_messages == 1
+    assert summary.delivery_rate == pytest.approx(1 / 3)
+    assert summary.mean_recovery_time_steps == 2
+    assert summary.total_retries == recovered.retry_count + expired.retry_count
+    assert summary.duplicate_suppressions == 1
+
+
+def test_recovery_summary_rejects_empty_or_invalid_results():
+    from openlink.recovery import summarize_federation_recovery
+
+    with pytest.raises(ValueError, match="non-empty"):
+        summarize_federation_recovery(())
+    with pytest.raises(TypeError, match="FederationRecoveryResult"):
+        summarize_federation_recovery((object(),))
