@@ -37,6 +37,10 @@ from .relay import (
     DeliveryReceipt, FederatedMessage, FederatedRelayResult, RelayHopTrace,
     relay_federated_message,
 )
+from .security import (
+    EventAuthenticationError, SignedEventSchedule, sign_event_schedule,
+    verify_event_schedule,
+)
 from .simulator import deliver_message
 from .storage import (
     CheckpointConflictError, CorruptCheckpointError, DuplicateDeliveryError,
@@ -52,6 +56,8 @@ __all__ = [
     "CheckpointConflictError", "CorruptCheckpointError", "DuplicateDeliveryError",
     "DurableRecoveryOutcome", "event_schedule_digest", "run_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState",
+    "EventAuthenticationError", "SignedEventSchedule", "sign_event_schedule",
+    "verify_event_schedule",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
     "FailureScenario", "FederationFailureEvent", "FederationRecoveryResult",
     "FederationRecoverySummary", "RecoveryCheckpoint", "run_federation_recovery",
@@ -70,4 +76,4 @@ __all__ = [
     "select_federated_route",
 ]
 
-__version__ = "0.12.0"
+__version__ = "0.14.0"
