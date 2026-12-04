@@ -8,9 +8,11 @@ Tests restart a three-node cluster from three separate database files and exerci
 quorum behavior under modeled partitions.
 
 The transport remains in-memory. The model does not run nodes on separate hosts,
-does not authenticate peer RPCs, does not implement dynamic membership or snapshot
-compaction, and does not yet replicate `SQLiteCheckpointStore` checkpoint state.
-It is not a production multi-host consensus service.
+does not authenticate peer RPCs, and does not implement dynamic membership or
+snapshot compaction. A `ReplicatedCheckpointStore` state machine now commits
+checkpoint snapshots through the Raft log and applies them to each reachable
+replica's independent SQLite checkpoint database. This is still not a production
+multi-host consensus service.
 
 ## Required deployment architecture
 
