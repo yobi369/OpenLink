@@ -16,7 +16,11 @@ from .recovery import (
 )
 from .relay import FederatedMessage
 from .storage import SQLiteCheckpointStore
-from .security import SignedEventSchedule, authorize_event_schedule, verify_event_schedule
+from .security import (
+    SignedEventSchedule, _event_schedule_identity,
+    _verify_previously_accepted_event_schedule, authorize_event_schedule,
+    verify_event_schedule,
+)
 from .topology import NetworkTopology
 
 
@@ -161,15 +165,19 @@ def run_authenticated_durable_federation_recovery(
     identical envelope after a crash is allowed; reusing a sequence for different
     content or presenting an older sequence is rejected.
     """
-    digest = verify_event_schedule(
-        envelope, trusted_public_keys, now=now, allow_expired=True,
-    )
+    digest = _event_schedule_identity(envelope)
     previously_accepted = store.has_authenticated_schedule(
         envelope.producer_id, envelope.sequence, digest,
     )
-    if now >= envelope.expires_at and not previously_accepted:
-        from .security import EventAuthenticationError
-        raise EventAuthenticationError("event schedule is outside its validity window")
+    verified_digest = (
+        _verify_previously_accepted_event_schedule(
+            envelope, trusted_public_keys, now=now,
+        )
+        if previously_accepted
+        else verify_event_schedule(envelope, trusted_public_keys, now=now)
+    )
+    if verified_digest != digest:
+        raise ValueError("signed event schedule identity mismatch")
     authorize_event_schedule(envelope, producer_authorizations)
     store.accept_authenticated_schedule(envelope.producer_id, envelope.sequence, digest)
     return run_durable_federation_recovery(
