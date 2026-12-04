@@ -11,6 +11,7 @@ from .benchmark import (
 )
 from .durable_recovery import (
     DurableRecoveryOutcome, event_schedule_digest, run_durable_federation_recovery,
+    run_authenticated_durable_federation_recovery,
 )
 from .dynamic import (
     LinkEvent, PacketConfig, PacketMessageResult, PacketTrafficReport,
@@ -55,6 +56,7 @@ __all__ = [
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
     "CheckpointConflictError", "CorruptCheckpointError", "DuplicateDeliveryError",
     "DurableRecoveryOutcome", "event_schedule_digest", "run_durable_federation_recovery",
+    "run_authenticated_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState",
     "EventAuthenticationError", "SignedEventSchedule", "sign_event_schedule",
     "verify_event_schedule",
