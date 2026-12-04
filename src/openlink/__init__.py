@@ -16,6 +16,10 @@ from .dynamic import (
 from .experiments import (
     ExperimentResult, ExperimentSummary, FailureScenario, run_experiment, run_experiments,
 )
+from .federation import (
+    FederationDecision, FederationDomain, FederationRegistry, PeeringAgreement,
+    select_federated_route,
+)
 from .packet_benchmark import (
     PacketBenchmarkConfig, PacketBenchmarkPoint, PacketBenchmarkReport,
     PacketBenchmarkRun, generate_packet_events, generate_packet_workload,
@@ -31,6 +35,7 @@ __all__ = [
     "active_route_report_to_json", "run_active_route_sweep", "run_active_route_trial",
     "BenchmarkConfig", "BenchmarkReport", "BenchmarkSweepPoint", "BenchmarkSweepReport",
     "DeliveryRecord", "ExperimentResult", "ExperimentSummary", "FailureScenario",
+    "FederationDecision", "FederationDomain", "FederationRegistry", "PeeringAgreement",
     "Link", "LinkEvent", "Message", "NetworkTopology", "Node", "NoRouteError",
     "PacketBenchmarkConfig", "PacketBenchmarkPoint", "PacketBenchmarkReport",
     "PacketBenchmarkRun", "PacketConfig", "PacketMessageResult", "PacketTrafficReport", "Route",
@@ -41,6 +46,7 @@ __all__ = [
     "generate_packet_events", "generate_packet_workload", "packet_benchmark_to_json",
     "run_packet_benchmark", "run_packet_benchmark_sweep",
     "run_packet_workload", "run_strategy_comparison", "run_traffic_workload",
+    "select_federated_route",
 ]
 
-__version__ = "0.8.0"
+__version__ = "0.9.0"
