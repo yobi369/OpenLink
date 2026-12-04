@@ -16,6 +16,7 @@ from .recovery import (
 )
 from .relay import FederatedMessage
 from .storage import SQLiteCheckpointStore
+from .security import SignedEventSchedule, verify_event_schedule
 from .topology import NetworkTopology
 
 
@@ -131,3 +132,28 @@ def run_durable_federation_recovery(
         event_schedule_hash=digest,
     )
     return DurableRecoveryOutcome(result, version, cursor, True)
+
+
+
+def run_authenticated_durable_federation_recovery(
+    store: SQLiteCheckpointStore,
+    topology: NetworkTopology,
+    registry: FederationRegistry,
+    message: FederatedMessage,
+    envelope: SignedEventSchedule,
+    trusted_public_keys: dict[str, bytes],
+    *,
+    now: int,
+    max_step: int | None = None,
+) -> DurableRecoveryOutcome:
+    """Authenticate, anti-replay-check, and durably execute a signed event schedule.
+
+    The producer's monotonic sequence is persisted before execution. Repeating the
+    identical envelope after a crash is allowed; reusing a sequence for different
+    content or presenting an older sequence is rejected.
+    """
+    digest = verify_event_schedule(envelope, trusted_public_keys, now=now)
+    store.accept_authenticated_schedule(envelope.producer_id, envelope.sequence, digest)
+    return run_durable_federation_recovery(
+        store, topology, registry, message, envelope.events, max_step=max_step,
+    )
