@@ -24,7 +24,7 @@ permissions:
 jobs:
   signatures:
     runs-on: ubuntu-latest
-    timeout-minutes: 16
+    timeout-minutes: 17
     strategy:
       fail-fast: false
       matrix:
