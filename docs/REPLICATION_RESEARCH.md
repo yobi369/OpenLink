@@ -34,6 +34,7 @@ log, and commit metadata; authenticated transport; membership-change protocol;
 snapshotting and compaction; election timeouts; backpressure; operational
 observability; and failure testing across real hosts and network partitions.
 
-The SQLite checkpoint store remains a local node store. The Raft model is not
-yet wired to replicate recovery checkpoints between SQLite databases. This is
-intentionally stated as an unresolved integration/deployment milestone.
+The replicated checkpoint state machine is now wired to the Raft research model
+and tested across three independent local Raft/checkpoint database pairs. The
+remaining deployment gap is the in-memory transport: this is not a networked
+multi-host service.
