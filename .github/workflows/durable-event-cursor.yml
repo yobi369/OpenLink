@@ -8,6 +8,7 @@ on:
       - "src/openlink/outbox.py"
       - "src/openlink/payload_crypto.py"
       - "src/openlink/raft.py"
+      - "src/openlink/replication.py"
       - "src/openlink/security.py"
       - "src/openlink/durable_recovery.py"
       - "tests/test_durable_recovery.py"
@@ -17,6 +18,7 @@ on:
       - "tests/test_outbox.py"
       - "tests/test_payload_crypto.py"
       - "tests/test_raft.py"
+      - "tests/test_replication.py"
       - ".github/workflows/durable-event-cursor.yml"
 
 permissions:
@@ -25,7 +27,7 @@ permissions:
 jobs:
   cursor-recovery:
     runs-on: ubuntu-latest
-    timeout-minutes: 17
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
