@@ -333,6 +333,35 @@ class SQLiteCheckpointStore:
             ).fetchone()
             return row is not None and row[0] == schedule_digest
 
+    def validate_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> None:
+        """Validate a schedule sequence without changing durable producer state."""
+        if not isinstance(producer_id, str) or not producer_id.strip():
+            raise ValueError("producer_id must not be empty")
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError("sequence must be a positive integer")
+        if (
+            not isinstance(schedule_digest, str) or len(schedule_digest) != 64
+            or any(char not in "0123456789abcdef" for char in schedule_digest)
+        ):
+            raise ValueError("schedule_digest must be a lowercase SHA-256 hex digest")
+        with self._lock:
+            accepted = self._connection.execute(
+                "SELECT schedule_digest FROM authenticated_schedule_history "
+                "WHERE producer_id=? AND sequence=?", (producer_id, sequence)
+            ).fetchone()
+            if accepted is not None:
+                if accepted[0] != schedule_digest:
+                    raise ValueError("producer sequence was reused for different event content")
+                return
+            highwater = self._connection.execute(
+                "SELECT sequence FROM authenticated_schedule_sequences WHERE producer_id=?",
+                (producer_id,),
+            ).fetchone()
+            if highwater is not None and sequence <= highwater[0]:
+                raise ValueError("authenticated event schedule replay detected")
+
     def accept_authenticated_schedule(
         self, producer_id: str, sequence: int, schedule_digest: str
     ) -> None:
