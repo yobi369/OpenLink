@@ -18,11 +18,23 @@ class NotLeaderError(RuntimeError):
     """The node is not the current leader for the observed term."""
 
 
+class RaftStorageCorruptionError(RuntimeError):
+    """Persisted Raft state violates log or commit invariants."""
+
+
 @dataclass(frozen=True, slots=True)
 class RaftEntry:
     index: int
     term: int
     command: bytes
+
+    def __post_init__(self) -> None:
+        if isinstance(self.index, bool) or not isinstance(self.index, int) or self.index < 1:
+            raise ValueError("Raft entry index must be a positive integer")
+        if isinstance(self.term, bool) or not isinstance(self.term, int) or self.term < 1:
+            raise ValueError("Raft entry term must be a positive integer")
+        if not isinstance(self.command, bytes) or not self.command:
+            raise ValueError("Raft entry command must be non-empty bytes")
 
 
 class SQLiteRaftStorage:
@@ -57,7 +69,20 @@ class SQLiteRaftStorage:
         entries = self.connection.execute(
             "SELECT entry_index, term, command FROM raft_log ORDER BY entry_index"
         ).fetchall()
-        return state, [RaftEntry(index, term, bytes(command)) for index, term, command in entries]
+        decoded = [RaftEntry(index, term, bytes(command)) for index, term, command in entries]
+        if state is None:
+            if decoded:
+                raise RaftStorageCorruptionError("Raft log exists without persistent node state")
+        else:
+            current_term, voted_for, commit_index = state
+            if (
+                current_term < 0 or commit_index < 0 or commit_index > len(decoded)
+                or (decoded and current_term < decoded[-1].term)
+                or any(entry.index != index for index, entry in enumerate(decoded, start=1))
+                or any(left.term > right.term for left, right in zip(decoded, decoded[1:]))
+            ):
+                raise RaftStorageCorruptionError("persisted Raft term, log or commit index is inconsistent")
+        return state, decoded
 
     def save(self, current_term, voted_for, commit_index, log) -> None:
         connection = self.connection
@@ -157,7 +182,7 @@ class RaftNode:
             self._persist()
             return False
         for entry in entries:
-            if entry.index != previous_index + 1:
+            if entry.index != previous_index + 1 or entry.term > term:
                 self._persist()
                 return False
             existing_index = entry.index - 1
