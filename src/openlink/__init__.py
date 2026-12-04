@@ -30,6 +30,7 @@ from .packet_benchmark import (
     packet_benchmark_to_json, run_packet_benchmark, run_packet_benchmark_sweep,
 )
 from .models import DeliveryRecord, Link, Message, Node, Route
+from .outbox import dispatch_outbox_batch
 from .recovery import (
     FederationFailureEvent, FederationRecoveryResult, FederationRecoverySummary,
     RecoveryCheckpoint, run_federation_recovery, summarize_federation_recovery,
@@ -45,7 +46,7 @@ from .security import (
 from .simulator import deliver_message
 from .storage import (
     CheckpointConflictError, CorruptCheckpointError, DuplicateDeliveryError,
-    SQLiteCheckpointStore, StoredRecoveryState,
+    SQLiteCheckpointStore, StoredRecoveryState, OutboxRecord,
 )
 from .topology import NetworkTopology, NoRouteError
 from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_traffic_workload
@@ -57,7 +58,7 @@ __all__ = [
     "CheckpointConflictError", "CorruptCheckpointError", "DuplicateDeliveryError",
     "DurableRecoveryOutcome", "event_schedule_digest", "run_durable_federation_recovery",
     "run_authenticated_durable_federation_recovery",
-    "SQLiteCheckpointStore", "StoredRecoveryState",
+    "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
     "EventAuthenticationError", "SignedEventSchedule", "sign_event_schedule",
     "verify_event_schedule",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
