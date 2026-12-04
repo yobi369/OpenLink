@@ -197,6 +197,8 @@ def run_federation_recovery(
         last_step = checkpoint.last_step
 
     start_step = max(message.created_step, last_step + 1)
+    if max_step is not None and max_step < start_step:
+        raise ValueError("max_step cannot precede the checkpoint's next step")
     if events and events[0].step < start_step:
         raise ValueError("resumed events must not precede the checkpoint's next step")
 
@@ -258,7 +260,6 @@ def run_federation_recovery(
         route = decision.route.nodes
         if last_route is not None and route != last_route:
             route_changes += 1
-        last_route = route
         next_node = route[1]
         left_domain = active_registry.domain(nodes[current_node].domain_id)
         right_domain = active_registry.domain(nodes[next_node].domain_id)
@@ -270,6 +271,7 @@ def run_federation_recovery(
             else "bilateral peering policy permitted this boundary",
         ))
         current_node = next_node
+        last_route = route[1:]
         completed.append(current_node)
         if current_node == message.destination:
             state = build_checkpoint(step)
