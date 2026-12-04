@@ -89,6 +89,7 @@ def verify_event_schedule(
     trusted_public_keys: Mapping[str, bytes],
     *,
     now: int,
+    allow_expired: bool = False,
 ) -> str:
     """Verify producer trust, signature and validity window; return content digest."""
     if not isinstance(envelope, SignedEventSchedule):
@@ -100,7 +101,7 @@ def verify_event_schedule(
         raise EventAuthenticationError("event producer is not trusted")
     if not isinstance(key, bytes) or len(key) != 32:
         raise ValueError("trusted Ed25519 public keys must contain exactly 32 bytes")
-    if now < envelope.issued_at or now >= envelope.expires_at:
+    if now < envelope.issued_at or (now >= envelope.expires_at and not allow_expired):
         raise EventAuthenticationError("event schedule is outside its validity window")
     payload = _canonical(
         envelope.producer_id, envelope.sequence, envelope.issued_at,
@@ -112,3 +113,22 @@ def verify_event_schedule(
         raise EventAuthenticationError("event schedule signature is invalid") from exc
     import hashlib
     return hashlib.sha256(payload).hexdigest()
+
+
+
+def authorize_event_schedule(
+    envelope: SignedEventSchedule,
+    producer_authorizations: Mapping[str, frozenset[str]],
+) -> None:
+    """Enforce explicit producer scope over every event target and peer resource."""
+    allowed = producer_authorizations.get(envelope.producer_id)
+    if not isinstance(allowed, frozenset) or any(
+        not isinstance(item, str) or not item.strip() for item in allowed
+    ):
+        raise EventAuthenticationError("event producer has no valid resource authorization")
+    for event in envelope.events:
+        resources = (event.target,) if event.peer is None else (event.target, event.peer)
+        if any(resource not in allowed for resource in resources):
+            raise EventAuthenticationError(
+                f"producer is not authorized to modify event resource: {event.target}"
+            )
