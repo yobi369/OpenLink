@@ -62,3 +62,11 @@ def test_expired_or_not_yet_valid_schedule_is_rejected(now):
 def test_invalid_key_sizes_are_rejected():
     with pytest.raises(ValueError, match="32"):
         sign_event_schedule("operator-a", 1, 100, 200, sample_events(), b"short")
+
+
+def test_expired_schedule_can_be_cryptographically_verified_only_when_caller_allows_it():
+    private, public = keypair()
+    envelope = sign_event_schedule("operator-a", 1, 100, 200, sample_events(), private)
+    assert verify_event_schedule(
+        envelope, {"operator-a": public}, now=250, allow_expired=True,
+    )
