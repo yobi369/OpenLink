@@ -224,9 +224,17 @@ def test_two_workers_racing_same_event_cursor_have_one_committer(tmp_path):
 
     stores = (SQLiteCheckpointStore(database), SQLiteCheckpointStore(database))
     barrier = Barrier(2)
+    for store in stores:
+        original_load = store.load
+
+        def synchronized_load(message_id, load=original_load):
+            state = load(message_id)
+            barrier.wait(timeout=5)
+            return state
+
+        store.load = synchronized_load
 
     def resume(store):
-        barrier.wait(timeout=5)
         try:
             return run_durable_federation_recovery(
                 store, topology, make_registry(), make_message(), events, max_step=2,
