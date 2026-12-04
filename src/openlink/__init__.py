@@ -31,6 +31,9 @@ from .packet_benchmark import (
 )
 from .models import DeliveryRecord, Link, Message, Node, Route
 from .outbox import dispatch_outbox_batch
+from .payload_crypto import (
+    PayloadProtectionError, protect_outbox_payload, unprotect_outbox_payload,
+)
 from .raft import NoQuorumError, NotLeaderError, RaftCluster, RaftEntry, RaftNode
 from .recovery import (
     FederationFailureEvent, FederationRecoveryResult, FederationRecoverySummary,
@@ -61,6 +64,7 @@ __all__ = [
     "run_authenticated_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
     "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
+    "PayloadProtectionError", "protect_outbox_payload", "unprotect_outbox_payload",
     "EventAuthenticationError", "SignedEventSchedule", "authorize_event_schedule", "sign_event_schedule",
     "verify_event_schedule",
     "DeliveryReceipt", "DeliveryRecord", "ExperimentResult", "ExperimentSummary",
