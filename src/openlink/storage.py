@@ -166,6 +166,12 @@ class SQLiteCheckpointStore:
             )
         """)
         self._connection.execute("""
+            INSERT OR IGNORE INTO authenticated_schedule_history
+                (producer_id, sequence, schedule_digest)
+            SELECT producer_id, sequence, schedule_digest
+            FROM authenticated_schedule_sequences
+        """)
+        self._connection.execute("""
             CREATE TABLE IF NOT EXISTS delivered_messages (
                 message_id TEXT PRIMARY KEY,
                 checkpoint_version INTEGER NOT NULL,
