@@ -44,7 +44,8 @@ class SQLiteRaftStorage:
     def __init__(self, database: str) -> None:
         self.connection = sqlite3.connect(
             database, timeout=10, isolation_level=None, check_same_thread=False
-        )\n        self._lock = threading.RLock()
+        )
+        self._lock = threading.RLock()
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
         self.connection.execute("PRAGMA fullfsync=ON")
