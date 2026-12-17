@@ -42,7 +42,9 @@ class SQLiteRaftStorage:
     """Atomic local persistence for one Raft node's term, vote, log and commit index."""
 
     def __init__(self, database: str) -> None:
-        self.connection = sqlite3.connect(\n            database, timeout=10, isolation_level=None, check_same_thread=False\n        )\n        self._lock = threading.RLock()
+        self.connection = sqlite3.connect(
+            database, timeout=10, isolation_level=None, check_same_thread=False
+        )\n        self._lock = threading.RLock()
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
         self.connection.execute("PRAGMA fullfsync=ON")
