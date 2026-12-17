@@ -98,7 +98,7 @@ class _NodeProcess:
     def command(self, document, timeout=5):
         if self.process.poll() is not None:
             raise AssertionError(f"node process exited with {self.process.returncode}")
-        self.process.stdin.write(json.dumps(document) + "\\n")
+        self.process.stdin.write(json.dumps(document) + "\n")
         self.process.stdin.flush()
         response = self.events.get(timeout=timeout)
         assert response.get("event") != "eof", "node exited before replying"
