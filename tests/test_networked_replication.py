@@ -256,7 +256,7 @@ def test_networked_outbox_operations_require_one_observable_leader(tmp_path):
 
 
 def _process_checkpoint_replica(
-    peer_id, cert_path, key_path, ca_path, peer_ports, raft_database,
+    peer_id, cert_path, key_path, ca_path, ports, peer_ports, raft_database,
     checkpoint_database, commands, statuses,
 ):
     import queue
@@ -360,7 +360,7 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         process = context.Process(
             target=_process_checkpoint_replica,
             args=(
-                peer, str(cert), str(key), str(ca_path), peer_ports[peer],
+                peer, str(cert), str(key), str(ca_path), ports, peer_ports[peer],
                 str(tmp_path / f"{peer}-process-raft.sqlite"),
                 str(tmp_path / f"{peer}-process-checkpoint.sqlite"),
                 commands[peer], statuses,
