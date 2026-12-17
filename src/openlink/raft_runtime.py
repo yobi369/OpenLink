@@ -297,7 +297,11 @@ class RaftNodeRuntime:
                 raise NotLeaderError("leader stepped down after receiving a higher term")
             if self.node.current_term != term or self.node.role != "leader":
                 raise NotLeaderError("leadership changed during replication")
-            if acknowledgements >= self.majority:
+            if (
+                acknowledgements >= self.majority
+                and self.node.log
+                and self.node.log[-1].term == term
+            ):
                 self.node.commit_index = len(self.node.log)
                 self.node._persist()
             self._last_heartbeat = time.monotonic()
