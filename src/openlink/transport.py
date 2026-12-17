@@ -131,7 +131,8 @@ class TLSJSONPeerTransport:
         self.allowed_peer_ids = frozenset(_validate_peer_id(item) for item in allowed_peer_ids)
         if self.local_peer_id in self.allowed_peer_ids:
             raise ValueError("a peer cannot authorize itself as a remote peer")
-        if (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)\n                or not math.isfinite(timeout) or timeout <= 0):
+        if (not isinstance(timeout, (int, float)) or isinstance(timeout, bool)
+                or not math.isfinite(timeout) or timeout <= 0):
             raise ValueError("timeout must be a positive number")
         if isinstance(max_frame_bytes, bool) or not isinstance(max_frame_bytes, int) or max_frame_bytes < 1:
             raise ValueError("max_frame_bytes must be a positive integer")
