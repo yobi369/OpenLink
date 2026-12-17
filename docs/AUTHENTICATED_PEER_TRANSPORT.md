@@ -60,3 +60,20 @@ these framing and unit tests. The next integration gate is a separately hosted
 three-node test harness that carries RequestVote and AppendEntries messages over
 this authenticated transport and verifies quorum behavior during real network
 partitions and restarts.
+
+
+## Raft RPC adapter
+
+The same transport now has a typed adapter for the two core Raft peer messages:
+RequestVote and AppendEntries. The server binds the candidate/leader ID in the
+message to the peer identity authenticated by the TLS certificate. Log commands
+are base64-encoded inside the JSON envelope and reconstructed as validated
+RaftEntry objects. The client validates response shapes and term values.
+
+This adapter can carry real peer RPCs over a TLS socket, and tests exercise a
+loopback TLS RequestVote between two independently configured node identities.
+It still does not provide the distributed node runtime: there is no election
+timer, heartbeat scheduler, retry/backoff, persistent peer address book,
+snapshot transfer, dynamic membership, or orchestration across three live
+processes. The RaftNode and SQLite state model must be wrapped in a supervised
+node service before a multi-host consensus claim is justified.
