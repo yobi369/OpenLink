@@ -129,6 +129,38 @@ def test_append_entries_returns_conflict_index_for_short_and_mismatched_logs():
     assert too_short == {"term": 2, "success": False, "conflict_index": 5}
 
 
+def test_append_entries_conflict_still_records_term_and_steps_down_candidate():
+    node, rpc = handler()
+    node.current_term = 3
+    node.role = "candidate"
+    node.voted_for = "node-b"
+    node.log = [RaftEntry(1, 2, b"local")]
+    node._persist()
+
+    response = rpc("node-a", {
+        "rpc": "append_entries", "term": 4, "leader_id": "node-a",
+        "previous_index": 2, "previous_term": 4,
+        "entries": [], "leader_commit": 0, "replace_log": False,
+    })
+    assert response == {"term": 4, "success": False, "conflict_index": 2}
+    assert node.current_term == 4
+    assert node.voted_for is None
+    assert node.role == "follower"
+    assert node.leader_id == "node-a"
+
+    node.role = "candidate"
+    node.voted_for = "node-b"
+    node._persist()
+    response = rpc("node-a", {
+        "rpc": "append_entries", "term": 4, "leader_id": "node-a",
+        "previous_index": 2, "previous_term": 4,
+        "entries": [], "leader_commit": 0, "replace_log": False,
+    })
+    assert response["success"] is False
+    assert node.role == "follower"
+    assert node.voted_for == "node-b"
+
+
 def test_append_entries_rejects_leader_spoofing_and_malformed_commands():
     _, rpc = handler()
     with pytest.raises(PeerAuthenticationError, match="leader ID"):
