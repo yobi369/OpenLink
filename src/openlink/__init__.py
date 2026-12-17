@@ -39,7 +39,8 @@ from .payload_crypto import (
     PayloadProtectionError, protect_outbox_payload, unprotect_outbox_payload,
 )
 from .replication import (
-    NetworkedReplicatedCheckpointStore, ReplicatedCheckpointStore,
+    NetworkedCheckpointReplica, NetworkedReplicatedCheckpointStore,
+    ReplicatedCheckpointStore,
     ReplicatedStateDivergenceError,
 )
 from .raft import (
@@ -79,6 +80,7 @@ __all__ = [
     "run_authenticated_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
     "ReplicatedCheckpointStore", "NetworkedReplicatedCheckpointStore",
+    "NetworkedCheckpointReplica",
     "ReplicatedStateDivergenceError",
     "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
     "RaftAppendResponse", "RaftPeerRPCClient", "RaftPeerRPCHandler", "RaftVoteResponse",

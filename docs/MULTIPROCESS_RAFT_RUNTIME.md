@@ -41,13 +41,16 @@ Example shape:
             "node-c": ("node-c.internal", 7400),
         },
     )
-    runtime.start()
+    replica = NetworkedCheckpointReplica(
+        runtime, checkpoint_database_path="node-a-checkpoints.sqlite",
+    )
+    replica.start()
     try:
-        # Application may call runtime.propose(b"...") after leadership is acquired.
+        # Only the elected node accepts application writes; followers apply
+        # committed commands locally as their commit index advances.
         ...
     finally:
-        runtime.stop()
-        node.storage.close()
+        replica.close()
 
 For clients, peer hostnames must match DNS/IP subjectAltNames in the remote peer certificate. Every process must configure the same member set and reciprocal peer allowlists. Protect private keys and restrict network access to the peer listener.
 
@@ -55,7 +58,7 @@ For clients, peer hostnames must match DNS/IP subjectAltNames in the remote peer
 
 The test suite exercises the runtime at two levels. A threaded integration test starts three runtime instances with distinct TLS identities, TCP listeners, and SQLite databases. A process-level integration test starts three independent OS processes using separate certificates, listeners, and SQLite files; it verifies election, proposal replication, majority commit propagation, leader termination, replacement election, and restart/catch-up of the stopped node.
 
-The process test uses real TCP/TLS sockets between independent OS processes on one host. The partition test injects bidirectional RPC failures in the runtime while retaining real TLS sockets for the reachable peers. Together they are evidence of process isolation, restart recovery, and majority behavior under a controlled partition model, but they are not evidence of cross-host routing/firewall behavior, arbitrary packet loss/reordering, physical power-loss durability, or production readiness.
+The process-level Raft test uses real TCP/TLS sockets between independent OS processes on one host. A second process-level test runs one `NetworkedCheckpointReplica` per OS process and verifies checkpoint/producer state application, leader termination, majority progress, and restart/catch-up of the former leader. The separate partition test injects bidirectional RPC failures in the runtime while retaining real TLS sockets for reachable peers. Together these tests demonstrate process isolation and controlled recovery on one host, but not cross-host routing/firewall behavior, arbitrary packet loss/reordering, physical power-loss durability, or production readiness.
 
 ## Explicit limitations and next gates
 
@@ -68,4 +71,4 @@ This is an experimental runtime, not a production-complete Raft implementation. 
 - No multi-host deployment/partition campaign or physical power-loss campaign.
 - No formal verification or independent safety review.
 
-The runtime maintains a per-follower `nextIndex` and uses AppendEntries conflict-index hints to backtrack when a follower is behind or has a conflicting uncommitted suffix. It sends the required suffix rather than retransmitting the entire log on every heartbeat. `NetworkedReplicatedCheckpointStore` applies committed checkpoint and producer-sequence commands to each node's independent SQLite checkpoint store; see `docs/MULTI_HOST_RAFT_VALIDATION.md`. Replication pipelining, conflict-term acceleration, snapshot installation, and log compaction are not implemented. The next engineering gate is to run the process-level scenarios on independently hosted machines, add controlled packet-loss/reordering campaigns, and validate membership, compaction, and crash durability. Do not describe this as production consensus until those gates are met.
+The runtime maintains a per-follower `nextIndex` and uses AppendEntries conflict-index hints to backtrack when a follower is behind or has a conflicting uncommitted suffix. It sends the required suffix rather than retransmitting the entire log on every heartbeat. `NetworkedCheckpointReplica` is the process-local application adapter: one instance runs beside each Raft runtime and applies only its local committed prefix to its own SQLite checkpoint store. `NetworkedReplicatedCheckpointStore` remains a same-process integration harness for multi-node tests. Replication pipelining, conflict-term acceleration, snapshot installation, and log compaction are not implemented. The next engineering gate is to run the process-level scenarios on independently hosted machines, add controlled packet-loss/reordering campaigns, and validate membership, compaction, and crash durability. Do not describe this as production consensus until those gates are met.

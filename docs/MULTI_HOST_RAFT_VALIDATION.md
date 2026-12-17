@@ -77,8 +77,9 @@ validation remain open. This is not a production multi-host consensus service.
 ## Status
 
 The deterministic model, authenticated network runtime, per-follower conflict
-backtracking, controlled partition/recovery tests, and networked checkpoint
-state-machine adapter are implemented and tested on one host. Independent-host
+backtracking, controlled partition/recovery tests, networked checkpoint coordinator,
+and process-local checkpoint replica are implemented and tested on one host, including
+an independent-OS-process checkpoint replication/failover/restart scenario. Independent-host
 deployment/validation, production identity lifecycle, dynamic membership, snapshot
 installation/log compaction, physical power-loss validation, and an actual
 three-host fault-injection campaign remain unimplemented. Do not claim production multi-host consensus until those gates pass.
