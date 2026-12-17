@@ -15,6 +15,25 @@ def test_leader_commits_entry_only_after_majority_replication():
     assert all(len(raft.committed_entries(node)) == 1 for node in ("n1", "n2", "n3"))
 
 
+def test_follower_commit_index_never_moves_backwards_on_stale_leader_commit():
+    raft = cluster()
+    raft.elect("n1")
+    raft.propose(b"committed-entry")
+    follower = raft.nodes["n2"]
+    assert follower.commit_index == 1
+
+    accepted = follower.append_entries(
+        raft.nodes["n1"].current_term,
+        "n1",
+        0,
+        0,
+        tuple(raft.nodes["n1"].log),
+        0,
+    )
+    assert accepted is True
+    assert follower.commit_index == 1
+
+
 def test_minority_partition_cannot_commit_and_majority_can_elect_new_leader():
     raft = cluster()
     raft.elect("n1")
