@@ -123,6 +123,7 @@ class RaftNodeRuntime:
         self._rpc_handler = RaftPeerRPCHandler(node, self.members)
         self._locked_handler = _RuntimeRPCHandler(self)
         self._client = RaftPeerRPCClient(transport)
+        self._next_index: dict[str, int] = {}
         self.address: tuple[str, int] | None = None
 
     def _reset_election_deadline(self) -> None:
@@ -258,6 +259,7 @@ class RaftNodeRuntime:
             if votes >= self.majority:
                 self.node.role = "leader"
                 self.node.leader_id = self.node.node_id
+                self._next_index = {peer_id: len(self.node.log) + 1 for peer_id in self.peers}
                 self._last_heartbeat = 0.0
                 self._last_leader_contact = time.monotonic()
                 self.node._persist()
@@ -282,18 +284,39 @@ class RaftNodeRuntime:
         for peer_id in self.peers:
             if self._stop.is_set():
                 break
-            try:
-                response = self._call_peer(
-                    peer_id, "append",
-                    term=term, previous_index=0, previous_term=0,
-                    entries=log, leader_commit=commit_index, replace_log=True,
-                )
-            except (OSError, TimeoutError, RuntimeError, ValueError):
-                continue
-            if response.term > term:
-                higher_term = max(higher_term or 0, response.term)
-            elif response.success:
-                acknowledgements += 1
+            next_index = self._next_index.get(peer_id, len(log) + 1)
+            replicated = False
+            # Backtrack using the follower's conflict hint until the preceding
+            # entry matches or the available log prefix has been transferred.
+            for _ in range(len(log) + 2):
+                next_index = max(1, min(next_index, len(log) + 1))
+                previous_index = next_index - 1
+                previous_term = log[previous_index - 1].term if previous_index else 0
+                entries = tuple(log[next_index - 1:])
+                try:
+                    response = self._call_peer(
+                        peer_id, "append",
+                        term=term, previous_index=previous_index,
+                        previous_term=previous_term, entries=entries,
+                        leader_commit=commit_index, replace_log=False,
+                    )
+                except (OSError, TimeoutError, RuntimeError, ValueError):
+                    break
+                if response.term > term:
+                    higher_term = max(higher_term or 0, response.term)
+                    break
+                if response.success:
+                    acknowledgements += 1
+                    self._next_index[peer_id] = len(log) + 1
+                    replicated = True
+                    break
+                hinted_index = response.conflict_index
+                next_index = hinted_index if hinted_index is not None else next_index - 1
+                if next_index >= previous_index + 1 and previous_index > 0:
+                    next_index = previous_index
+                self._next_index[peer_id] = max(1, next_index)
+            if not replicated and higher_term is not None:
+                break
         with self._lock:
             if higher_term is not None and higher_term > self.node.current_term:
                 self.node.current_term = higher_term
