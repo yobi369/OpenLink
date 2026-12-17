@@ -428,19 +428,19 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
     def _accept_authenticated_schedule_locked(
         self, producer_id: str, sequence: int, schedule_digest: str
     ) -> None:
-            leader_id = self._require_leader_id()
-            store = self.stores[leader_id]
-            if store.has_authenticated_schedule(producer_id, sequence, schedule_digest):
-                return
-            store.validate_authenticated_schedule(producer_id, sequence, schedule_digest)
-            command = json.dumps({
-                "schema": "openlink.producer-sequence.v1",
-                "producer_id": producer_id,
-                "sequence": sequence,
-                "schedule_digest": schedule_digest,
-            }, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            self.runtimes[leader_id].propose(command)
-            self._apply_committed()
+        leader_id = self._require_leader_id()
+        store = self.stores[leader_id]
+        if store.has_authenticated_schedule(producer_id, sequence, schedule_digest):
+            return
+        store.validate_authenticated_schedule(producer_id, sequence, schedule_digest)
+        command = json.dumps({
+            "schema": "openlink.producer-sequence.v1",
+            "producer_id": producer_id,
+            "sequence": sequence,
+            "schedule_digest": schedule_digest,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.runtimes[leader_id].propose(command)
+        self._apply_committed()
 
     def is_delivered(self, message_id: str) -> bool:
         return self.stores[self._selected_node()].is_delivered(message_id)
@@ -534,50 +534,50 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
         protected_outbox_payload: bytes | None = None,
         outbox_idempotency_key: str | None = None,
     ) -> int:
-            if not self._started or self._closed:
-                raise RuntimeError("networked checkpoint store must be started and open")
-            leader_id = self.leader_id
-            if leader_id is None:
-                raise RuntimeError("a single observable Raft leader is required")
-            if not isinstance(checkpoint, RecoveryCheckpoint):
-                raise TypeError("checkpoint must be a RecoveryCheckpoint")
-            if expected_version is not None and (
-                isinstance(expected_version, bool) or not isinstance(expected_version, int)
-                or expected_version < 1
-            ):
-                raise ValueError("expected_version must be a positive integer or None")
-            if isinstance(event_cursor, bool) or not isinstance(event_cursor, int) or event_cursor < 0:
-                raise ValueError("event_cursor must be a non-negative integer")
-            if not isinstance(delivered, bool):
-                raise TypeError("delivered must be boolean")
-            if event_schedule_hash is not None and (
-                not isinstance(event_schedule_hash, str) or len(event_schedule_hash) != 64
-                or any(char not in "0123456789abcdef" for char in event_schedule_hash)
-            ):
-                raise ValueError("event_schedule_hash must be a lowercase SHA-256 hex digest")
-            if delivered and checkpoint.current_node not in checkpoint.completed_nodes:
-                raise ValueError("delivered checkpoint must include its current node")
-            outbox_values = (outbox_destination, protected_outbox_payload, outbox_idempotency_key)
-            if any(value is not None for value in outbox_values):
-                if not delivered:
-                    raise ValueError("outbox handoff can only be committed with a delivered checkpoint")
-                if not isinstance(outbox_destination, str) or not outbox_destination.strip():
-                    raise ValueError("outbox_destination must not be empty")
-                if not isinstance(protected_outbox_payload, bytes) or not protected_outbox_payload:
-                    raise ValueError("protected_outbox_payload must be non-empty bytes")
-                if not isinstance(outbox_idempotency_key, str) or not outbox_idempotency_key.strip():
-                    raise ValueError("outbox_idempotency_key must not be empty")
-            leader_store = self.stores[leader_id]
-            current = leader_store.load(checkpoint.message_id)
-            current_version = current.version if current else None
-            if current_version != expected_version:
-                raise ReplicatedStateDivergenceError(
-                    f"leader checkpoint version is {current_version}, expected {expected_version}"
-                )
-            command = self._command(
-                checkpoint, expected_version, event_cursor, delivered, event_schedule_hash,
-                outbox_destination, protected_outbox_payload, outbox_idempotency_key,
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint store must be started and open")
+        leader_id = self.leader_id
+        if leader_id is None:
+            raise RuntimeError("a single observable Raft leader is required")
+        if not isinstance(checkpoint, RecoveryCheckpoint):
+            raise TypeError("checkpoint must be a RecoveryCheckpoint")
+        if expected_version is not None and (
+            isinstance(expected_version, bool) or not isinstance(expected_version, int)
+            or expected_version < 1
+        ):
+            raise ValueError("expected_version must be a positive integer or None")
+        if isinstance(event_cursor, bool) or not isinstance(event_cursor, int) or event_cursor < 0:
+            raise ValueError("event_cursor must be a non-negative integer")
+        if not isinstance(delivered, bool):
+            raise TypeError("delivered must be boolean")
+        if event_schedule_hash is not None and (
+            not isinstance(event_schedule_hash, str) or len(event_schedule_hash) != 64
+            or any(char not in "0123456789abcdef" for char in event_schedule_hash)
+        ):
+            raise ValueError("event_schedule_hash must be a lowercase SHA-256 hex digest")
+        if delivered and checkpoint.current_node not in checkpoint.completed_nodes:
+            raise ValueError("delivered checkpoint must include its current node")
+        outbox_values = (outbox_destination, protected_outbox_payload, outbox_idempotency_key)
+        if any(value is not None for value in outbox_values):
+            if not delivered:
+                raise ValueError("outbox handoff can only be committed with a delivered checkpoint")
+            if not isinstance(outbox_destination, str) or not outbox_destination.strip():
+                raise ValueError("outbox_destination must not be empty")
+            if not isinstance(protected_outbox_payload, bytes) or not protected_outbox_payload:
+                raise ValueError("protected_outbox_payload must be non-empty bytes")
+            if not isinstance(outbox_idempotency_key, str) or not outbox_idempotency_key.strip():
+                raise ValueError("outbox_idempotency_key must not be empty")
+        leader_store = self.stores[leader_id]
+        current = leader_store.load(checkpoint.message_id)
+        current_version = current.version if current else None
+        if current_version != expected_version:
+            raise ReplicatedStateDivergenceError(
+                f"leader checkpoint version is {current_version}, expected {expected_version}"
             )
-            self.runtimes[leader_id].propose(command)
-            self._apply_committed()
-            return 1 if expected_version is None else expected_version + 1
+        command = self._command(
+            checkpoint, expected_version, event_cursor, delivered, event_schedule_hash,
+            outbox_destination, protected_outbox_payload, outbox_idempotency_key,
+        )
+        self.runtimes[leader_id].propose(command)
+        self._apply_committed()
+        return 1 if expected_version is None else expected_version + 1
