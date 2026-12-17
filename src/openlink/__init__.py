@@ -30,6 +30,7 @@ from .packet_benchmark import (
     packet_benchmark_to_json, run_packet_benchmark, run_packet_benchmark_sweep,
 )
 from .models import DeliveryRecord, Link, Message, Node, Route
+from .raft_runtime import PeerAddress, RaftNodeRuntime
 from .network_raft import (
     RaftAppendResponse, RaftPeerRPCClient, RaftPeerRPCHandler, RaftVoteResponse,
 )
@@ -77,6 +78,7 @@ __all__ = [
     "ReplicatedCheckpointStore", "ReplicatedStateDivergenceError",
     "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
     "RaftAppendResponse", "RaftPeerRPCClient", "RaftPeerRPCHandler", "RaftVoteResponse",
+    "PeerAddress", "RaftNodeRuntime",
     "RaftStorageCorruptionError", "SQLiteRaftStorage",
     "PayloadProtectionError", "protect_outbox_payload", "unprotect_outbox_payload",
     "EventAuthenticationError", "SignedEventSchedule", "authorize_event_schedule", "sign_event_schedule",

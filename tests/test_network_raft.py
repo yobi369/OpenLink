@@ -56,11 +56,46 @@ def test_append_entries_applies_authenticated_leader_log_and_commit():
             "index": 1, "term": 1,
             "command_b64": base64.b64encode(b"checkpoint-event").decode("ascii"),
         }],
-        "leader_commit": 1,
+        "leader_commit": 1, "replace_log": False,
     })
     assert response == {"term": 1, "success": True}
     assert node.log == [RaftEntry(1, 1, b"checkpoint-event")]
     assert node.commit_index == 1
+
+
+def test_replace_log_reconciles_only_uncommitted_suffixes():
+    node, rpc = handler()
+    first = base64.b64encode(b"committed").decode("ascii")
+    second = base64.b64encode(b"uncommitted-tail").decode("ascii")
+    initial = {
+        "rpc": "append_entries", "term": 1, "leader_id": "node-a",
+        "previous_index": 0, "previous_term": 0,
+        "entries": [
+            {"index": 1, "term": 1, "command_b64": first},
+            {"index": 2, "term": 1, "command_b64": second},
+        ],
+        "leader_commit": 1, "replace_log": False,
+    }
+    assert rpc("node-a", initial)["success"] is True
+    assert node.commit_index == 1
+
+    replacement = {
+        "rpc": "append_entries", "term": 2, "leader_id": "node-a",
+        "previous_index": 0, "previous_term": 0,
+        "entries": [{"index": 1, "term": 1, "command_b64": first}],
+        "leader_commit": 1, "replace_log": True,
+    }
+    assert rpc("node-a", replacement)["success"] is True
+    assert len(node.log) == 1
+    assert node.commit_index == 1
+
+    node.log.append(RaftEntry(2, 2, b"committed-too"))
+    node.commit_index = 2
+    node._persist()
+    replacement["term"] = 3
+    assert rpc("node-a", replacement)["success"] is False
+    assert len(node.log) == 2
+    assert node.commit_index == 2
 
 
 def test_append_entries_rejects_leader_spoofing_and_malformed_commands():
@@ -69,14 +104,14 @@ def test_append_entries_rejects_leader_spoofing_and_malformed_commands():
         rpc("node-a", {
             "rpc": "append_entries", "term": 1, "leader_id": "node-c",
             "previous_index": 0, "previous_term": 0, "entries": [],
-            "leader_commit": 0,
+            "leader_commit": 0, "replace_log": False,
         })
     with pytest.raises(PeerProtocolError, match="base64"):
         rpc("node-a", {
             "rpc": "append_entries", "term": 1, "leader_id": "node-a",
             "previous_index": 0, "previous_term": 0,
             "entries": [{"index": 1, "term": 1, "command_b64": "not-base64"}],
-            "leader_commit": 0,
+            "leader_commit": 0, "replace_log": False,
         })
 
 

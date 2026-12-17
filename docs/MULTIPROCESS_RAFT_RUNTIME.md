@@ -1,0 +1,71 @@
+# Multi-process Raft runtime (experimental)
+
+## What this milestone adds
+
+`RaftNodeRuntime` runs one node in one Python process and communicates with peers over the mutually authenticated TLS transport:
+
+- A TCP listener accepts one authenticated RPC per connection.
+- Peer IDs are bound to certificate URI subjectAltNames and configured allowlists.
+- Randomized election deadlines trigger RequestVote campaigns.
+- A majority vote promotes a candidate to leader.
+- Leaders send periodic AppendEntries heartbeats and log replication.
+- Proposals are committed locally only after acknowledgements from a majority.
+- A replacement leader can be elected when the former leader process stops.
+
+The runtime uses the existing `RaftNode` and its optional per-node SQLite storage. Each process must use a distinct database file and a distinct certificate identity.
+
+## Process configuration
+
+Each process needs:
+1. A stable, unique node ID.
+2. Its own TLS certificate and private key.
+3. The trusted peer CA certificate.
+4. The addresses and IDs of every other cluster member.
+5. Its own SQLite path (or an explicitly chosen in-memory node).
+
+Example shape:
+
+    node = RaftNode("node-a", storage=SQLiteRaftStorage("node-a.sqlite"))
+    transport = TLSJSONPeerTransport(
+        "node-a",
+        client_context=client_tls,
+        server_context=server_tls,
+        allowed_peer_ids={"node-b", "node-c"},
+    )
+    runtime = RaftNodeRuntime(
+        node,
+        transport,
+        ("0.0.0.0", 7400),
+        {
+            "node-b": ("node-b.internal", 7400),
+            "node-c": ("node-c.internal", 7400),
+        },
+    )
+    runtime.start()
+    try:
+        # Application may call runtime.propose(b"...") after leadership is acquired.
+        ...
+    finally:
+        runtime.stop()
+        node.storage.close()
+
+For clients, peer hostnames must match DNS/IP subjectAltNames in the remote peer certificate. Every process must configure the same member set and reciprocal peer allowlists. Protect private keys and restrict network access to the peer listener.
+
+## Current validation
+
+The test suite exercises the runtime at two levels. A threaded integration test starts three runtime instances with distinct TLS identities, TCP listeners, and SQLite databases. A process-level integration test starts three independent OS processes using separate certificates, listeners, and SQLite files; it verifies election, proposal replication, majority commit propagation, leader termination, replacement election, and restart/catch-up of the stopped node.
+
+These process tests use real TCP/TLS sockets on one host. They are meaningful evidence of process isolation and restart recovery, but they are not evidence of cross-host network behavior, adversarial network partition safety, physical power-loss durability, or production readiness.
+
+## Explicit limitations and next gates
+
+This is an experimental runtime, not a production-complete Raft implementation. In particular:
+
+- No joint-consensus membership changes or dynamic membership.
+- No snapshot installation, log compaction, or bounded log growth.
+- No replication pipelining, conflict-index optimization, retry/backoff policy, or adaptive flow control.
+- No linearizable read protocol or application state-machine transaction layer.
+- No multi-host deployment/partition campaign or physical power-loss campaign.
+- No formal verification or independent safety review.
+
+The current adapter sends the leader's complete log on replication rather than implementing optimized per-follower `nextIndex` tracking. The next engineering gate is to run the process-level scenarios on independently hosted machines, add controlled network-partition and packet-loss campaigns, and validate membership, compaction, and crash durability. Do not describe this as production consensus until those gates are met.
