@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openlink-resilience"
-version = "0.12.0"
+version = "0.16.0"
 description = "Research simulator for resilient communication across federated networks"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "License pending" }
 authors = [{ name = "OpenLink contributors" }]
-dependencies = []
+dependencies = ["cryptography>=42.0"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

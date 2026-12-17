@@ -2,52 +2,47 @@
 
 ## Status
 
-This is a threat model for an evolving simulator. It is not a claim that the current code implements production security controls.
+This threat model describes an evolving research simulator and prototype
+persistence layer. It is not a production network security certification.
 
-## Assets
+## Assets and threats
 
-- Message confidentiality and integrity (future secure transport layer).
-- Node and domain identity (future identity layer).
-- Federation agreements and routing policy.
-- Routing information and link-state observations.
-- Message availability and delivery metadata.
-- Experiment integrity and reproducibility.
+Assets include message confidentiality/integrity, producer and domain identity,
+federation policy, routing observations, availability, delivery metadata, and
+experiment integrity. Threats include forged event schedules, replay, malicious
+or compromised operators, false reachability, denial of service, storage
+corruption, stale workers, and network partitions.
 
-## Adversaries and failure sources
+## Implemented controls in this branch
 
-- Accidental node or link failure.
-- Intermittent or degraded connectivity.
-- Malicious relay advertising false reachability.
-- Spoofed node or domain identity.
-- Forged or misrepresented federation approval.
-- Replay, duplication, or tampering of messages.
-- Downgrade attempts during future cryptographic negotiation.
-- Denial of service through excessive route updates or message volume.
+- Ed25519 signatures over canonical event schedules.
+- Producer resource-scope authorization for every event target and peer.
+- AES-256-GCM outbox payload protection with message/destination associated data.
+- Explicit trusted public-key mapping and validity windows.
+- Persistent monotonic event-producer sequence checks in SQLite.
+- SHA-256 schedule identity bound to durable checkpoints.
+- Optimistic checkpoint versions and transactional local delivery receipts.
+- WAL/FULL SQLite profile and crash/reopen tests.
+- Transactional outbox with stable idempotency keys and worker leases.
 
-## Trust assumptions
+## Controls still required for production
 
-- The simulator's topology and federation registry are supplied by the experiment author.
-- Simulated node, domain, and operator identifiers are labels, not cryptographic identities.
-- Bilateral approval flags represent policy state only; they are not signatures or proof of consent.
-- A route indicates modeled reachability and policy eligibility only; it does not authenticate a peer.
-- No production secrets or real user messages belong in simulator fixtures.
+- Cryptographically signed federation agreements and a complete operator identity/authorization lifecycle (event-target scopes are implemented as configured policy).
+- Key provisioning, rotation, revocation, secure storage, and recovery.
+- Mutual peer authentication and end-to-end message encryption/integrity.
+- Networked consensus across independently hosted nodes, authenticated transport, membership management, and durable quorum operation.
+- Receiver-side atomic idempotency for external effects.
+- Filesystem/device-specific power-loss and restore validation.
+- Rate limits, quotas, abuse controls, audit integrity, monitoring and incident response.
 
-## Required future controls
+## Trust boundaries
 
-- Mutual authentication between participating peers.
-- Signed, versioned federation agreements with explicit expiry and revocation.
-- End-to-end message authentication and encryption.
-- Explicit domain admission and authorization policies.
-- Replay protection, message identifiers, expiry, and bounded queues.
-- Rate limits and resource quotas.
-- Secure key storage, rotation, revocation, and recovery.
-- Authenticated algorithm negotiation with downgrade resistance.
-- Audit logs that avoid exposing message contents or secrets.
+A trusted signing key establishes schedule origin, not producer authorization.
+A successful route means modeled reachability and policy eligibility, not
+authenticated transport. A committed outbox record guarantees local handoff
+intent, not completion of a remote side effect. A successful SQLite crash test
+does not prove physical storage durability under all failure modes.
 
 ## Security design rule
 
-AI-generated recommendations must never bypass deterministic security policy. Cryptographic algorithm selection, peer authorization, and key acceptance require explicit policy checks and auditable outcomes.
-
-## Out of scope
-
-The simulator does not defend a live network, perform intrusion detection, or provide cryptographic confidentiality. Its tests validate modeled logic only.
+AI recommendations must never bypass deterministic authorization or key policy.

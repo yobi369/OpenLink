@@ -1,0 +1,43 @@
+name: Durable event-cursor recovery
+
+on:
+  pull_request:
+    paths:
+      - "src/openlink/durable_recovery.py"
+      - "src/openlink/storage.py"
+      - "src/openlink/outbox.py"
+      - "src/openlink/payload_crypto.py"
+      - "src/openlink/raft.py"
+      - "src/openlink/replication.py"
+      - "src/openlink/security.py"
+      - "src/openlink/durable_recovery.py"
+      - "tests/test_durable_recovery.py"
+      - "tests/test_security.py"
+      - "tests/test_authenticated_recovery.py"
+      - "tests/test_storage_hardening.py"
+      - "tests/test_outbox.py"
+      - "tests/test_payload_crypto.py"
+      - "tests/test_raft.py"
+      - "tests/test_replication.py"
+      - ".github/workflows/durable-event-cursor.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  cursor-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install project and test dependencies
+        run: python -m pip install . pytest
+      - name: Run full test suite
+        run: python -m pytest

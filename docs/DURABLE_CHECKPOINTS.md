@@ -1,36 +1,52 @@
 # Durable relay checkpoints
 
-## Scope and guarantees
+## Local durability profile
 
-`SQLiteCheckpointStore` adds local durable storage for the in-memory
-`RecoveryCheckpoint`. It stores relay metadata only: current/completed nodes,
-payload-free hop traces, retry and route-change counters, failure step, domain and
-peering policy snapshot, link states, and a caller-supplied cursor for the next
-unapplied failure event. Message payload bytes and cryptographic secrets are not
-stored.
+`SQLiteCheckpointStore` opens SQLite in WAL mode with `synchronous=FULL`,
+foreign-key enforcement and a 10-second busy timeout. Checkpoint, cursor,
+schedule identity, delivery receipt, and optional outbox insertion are committed
+in a single `BEGIN IMMEDIATE` transaction. A stale optimistic version is rejected.
 
-Each checkpoint save uses a SQLite transaction (`BEGIN IMMEDIATE`) and an
-optimistic version check. Stale writers receive `CheckpointConflictError`.
-When `delivered=True` is supplied, the final checkpoint and durable deduplication
-receipt are committed in the same transaction. This avoids a crash-visible split
-between those two local records.
+WAL plus FULL requests SQLite's strongest standard commit synchronization for
+the database/WAL files. Actual guarantees still depend on the operating system,
+filesystem, storage controller, virtualized block device, and hardware honoring
+flush/barrier requests. It is not proof against every power-loss or media failure.
 
-A restart flow is: load by message ID, pass the recovered checkpoint to
-`run_federation_recovery`, and supply only events not yet applied.
-The event cursor is stored atomically alongside the checkpoint; the caller remains
-responsible for retaining the immutable event schedule and advancing that cursor
-consistently with the recovery step.
+## Transactional delivery outbox
+
+When the final checkpoint is committed, callers may supply a *protected*
+(encrypted or otherwise application-protected) payload, destination, and stable
+idempotency key. The outbox row is inserted in the same SQLite transaction as
+the terminal checkpoint and local deduplication receipt.
+
+Workers lease pending records. Expired leases can be reclaimed. Failed attempts
+return to pending; successful handoff clears the stored protected payload.
+The dispatcher sends the same idempotency key on every attempt.
+
+This is an at-least-once handoff. A crash after the remote side effect but before
+local acknowledgement can cause a retry. The remote receiver must atomically
+deduplicate the idempotency key with its own side effect. Without receiver-side
+idempotency or a shared distributed transaction, exactly-once external effects
+cannot be guaranteed. The outbox does not encrypt payloads itself; callers can use the AES-256-GCM
+helpers in `openlink.payload_crypto` to encrypt payloads and bind ciphertext to
+the message ID and destination as authenticated associated data. Encryption keys
+must be managed outside this store (preferably by a KMS or protected secret store).
+
+## Crash validation
+
+Tests verify WAL/FULL/fullfsync configuration, rollback of outbox insertion failures,
+lease recovery, stable idempotency keys, and reopening after abrupt process
+termination immediately after a committed transaction. Process termination is
+not equivalent to physical power removal. A real deployment still requires
+filesystem/device-specific power-cut testing, backups, restore drills, and
+operational monitoring.
 
 ## Explicit limitations
 
-SQLite provides local, single-host persistence. It is not a distributed durable
-queue, replicated log, consensus protocol, multi-region store, or production
-exactly-once delivery guarantee. A committed deduplication receipt prevents a
-second local commit for the same ID, but cannot make an external side effect
-atomic with the SQLite transaction. No payload, key material, or signed receipt
-is persisted. Corrupt records are rejected rather than silently repaired.
-
-Tests simulate process restart by closing and reopening the database, verify
-completed-hop continuity, exercise optimistic concurrency with two connections,
-and validate atomic checkpoint/receipt behavior. They do not constitute
-power-loss testing on every filesystem or distributed crash-consistency evidence.
+Each `SQLiteCheckpointStore` remains local to one node. `ReplicatedCheckpointStore`
+now commits checkpoint snapshots and producer sequence updates through the Raft
+research log, then applies committed commands to reachable per-node SQLite stores.
+The Raft transport is still in-memory, so this is a replicated-cluster simulation,
+not a deployed multi-host high-availability service. Outbox lease/ack status is
+local to the active leader; failover may cause redelivery, which must be deduplicated
+by the receiver using the stable idempotency key. See `docs/REPLICATION_RESEARCH.md`.
