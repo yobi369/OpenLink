@@ -149,6 +149,11 @@ class RaftNodeRuntime:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stop.set()
+        with self._lock:
+            if self.node.role in {"leader", "candidate"}:
+                self.node.role = "follower"
+                self.node.leader_id = None
+                self.node._persist()
         listener, self._listener = self._listener, None
         if listener is not None:
             try:
