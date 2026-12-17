@@ -76,7 +76,7 @@ def test_append_entries_rejects_leader_spoofing_and_malformed_commands():
             "rpc": "append_entries", "term": 1, "leader_id": "node-a",
             "previous_index": 0, "previous_term": 0,
             "entries": [{"index": 1, "term": 1, "command_b64": "not-base64"}],
-            "leader_commit": 0,
+            "leader_commit": 0, "replace_log": False,
         })
 
 
