@@ -124,7 +124,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, request_stop)
     try:
         runtime.start()
-        print(json.dumps({"event": "started", **status(runtime)}, sort_keys=True), flush=True)
+        print(json.dumps({**status(runtime), "event": "started"}, sort_keys=True), flush=True)
         commands: queue.Queue[str | None] = queue.Queue()
 
         def read_commands() -> None:
