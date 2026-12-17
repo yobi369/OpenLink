@@ -30,6 +30,9 @@ from .packet_benchmark import (
     packet_benchmark_to_json, run_packet_benchmark, run_packet_benchmark_sweep,
 )
 from .models import DeliveryRecord, Link, Message, Node, Route
+from .network_raft import (
+    RaftAppendResponse, RaftPeerRPCClient, RaftPeerRPCHandler, RaftVoteResponse,
+)
 from .outbox import dispatch_outbox_batch
 from .payload_crypto import (
     PayloadProtectionError, protect_outbox_payload, unprotect_outbox_payload,
@@ -57,6 +60,10 @@ from .storage import (
     SQLiteCheckpointStore, StoredRecoveryState, OutboxRecord,
 )
 from .topology import NetworkTopology, NoRouteError
+from .transport import (
+    PeerAuthenticationError, PeerProtocolError, PeerTransportError,
+    TLSJSONPeerTransport, receive_frame, send_frame,
+)
 from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_traffic_workload
 
 __all__ = [
@@ -69,6 +76,7 @@ __all__ = [
     "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
     "ReplicatedCheckpointStore", "ReplicatedStateDivergenceError",
     "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
+    "RaftAppendResponse", "RaftPeerRPCClient", "RaftPeerRPCHandler", "RaftVoteResponse",
     "RaftStorageCorruptionError", "SQLiteRaftStorage",
     "PayloadProtectionError", "protect_outbox_payload", "unprotect_outbox_payload",
     "EventAuthenticationError", "SignedEventSchedule", "authorize_event_schedule", "sign_event_schedule",
@@ -89,6 +97,8 @@ __all__ = [
     "run_packet_benchmark", "run_packet_benchmark_sweep", "relay_federated_message",
     "run_packet_workload", "run_strategy_comparison", "run_traffic_workload",
     "select_federated_route",
+    "PeerAuthenticationError", "PeerProtocolError", "PeerTransportError",
+    "TLSJSONPeerTransport", "receive_frame", "send_frame",
 ]
 
 __version__ = "0.16.0"
