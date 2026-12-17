@@ -221,13 +221,17 @@ def test_runtime_requires_three_members_and_matching_peer_allowlist(tmp_path):
         "node-b": ("localhost", 9002),
         "node-c": ("localhost", 9003),
     }
+    transport_three = TLSJSONPeerTransport(
+        "node-a", client_context=client, server_context=server,
+        allowed_peer_ids={"node-b", "node-c"},
+    )
     with pytest.raises(ValueError, match="increasing pair"):
         RaftNodeRuntime(
-            RaftNode("node-a"), transport, ("127.0.0.1", 0),
+            RaftNode("node-a"), transport_three, ("127.0.0.1", 0),
             valid_peers, election_timeout=(float("nan"), 2.0),
         )
     runtime = RaftNodeRuntime(
-        RaftNode("node-a"), transport, ("127.0.0.1", 0),
+        RaftNode("node-a"), transport_three, ("127.0.0.1", 0),
         valid_peers,
     )
     runtime.start()
