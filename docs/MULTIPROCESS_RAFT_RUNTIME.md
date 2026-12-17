@@ -63,9 +63,9 @@ This is an experimental runtime, not a production-complete Raft implementation. 
 
 - No joint-consensus membership changes or dynamic membership.
 - No snapshot installation, log compaction, or bounded log growth.
-- No replication pipelining, conflict-index optimization, retry/backoff policy, or adaptive flow control.
-- No linearizable read protocol or application state-machine transaction layer.
+- No replication pipelining, conflict-term acceleration, retry/backoff policy, or adaptive flow control.
+- No linearizable read protocol or general-purpose application state-machine transaction framework. The checkpoint-specific `NetworkedReplicatedCheckpointStore` adapter is implemented separately.
 - No multi-host deployment/partition campaign or physical power-loss campaign.
 - No formal verification or independent safety review.
 
-The runtime maintains a per-follower `nextIndex` and uses AppendEntries conflict-index hints to backtrack when a follower is behind or has a conflicting uncommitted suffix. It sends the required suffix rather than retransmitting the entire log on every heartbeat. Replication pipelining, conflict-term acceleration, snapshot installation, and log compaction are not implemented. The next engineering gate is to run the process-level scenarios on independently hosted machines, add controlled packet-loss/reordering campaigns, and validate membership, compaction, and crash durability. Do not describe this as production consensus until those gates are met.
+The runtime maintains a per-follower `nextIndex` and uses AppendEntries conflict-index hints to backtrack when a follower is behind or has a conflicting uncommitted suffix. It sends the required suffix rather than retransmitting the entire log on every heartbeat. `NetworkedReplicatedCheckpointStore` applies committed checkpoint and producer-sequence commands to each node's independent SQLite checkpoint store; see `docs/MULTI_HOST_RAFT_VALIDATION.md`. Replication pipelining, conflict-term acceleration, snapshot installation, and log compaction are not implemented. The next engineering gate is to run the process-level scenarios on independently hosted machines, add controlled packet-loss/reordering campaigns, and validate membership, compaction, and crash durability. Do not describe this as production consensus until those gates are met.
