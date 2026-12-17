@@ -50,7 +50,7 @@ def test_networked_checkpoint_state_machine_applies_committed_entries_per_node(t
 
         assert replicated.save(
             checkpoint(2), expected_version=1, event_cursor=1,
-            event_schedule_hash="c" * 64,
+            event_schedule_hash="a" * 64,
         ) == 2
         assert replicated.wait_for_commit(3, require_all=True, timeout=8) == 3
         assert all(
