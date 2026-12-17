@@ -106,6 +106,15 @@ class RaftPeerRPCHandler:
                     "term": self.node.current_term, "success": False,
                     "conflict_index": len(self.node.log) + 1,
                 }
+            if request_term > self.node.current_term:
+                self.node.current_term = request_term
+                self.node.voted_for = None
+            # A same-term AppendEntries from an authenticated leader also
+            # forces a candidate/old leader to become a follower, even when
+            # the log consistency check below rejects this particular batch.
+            self.node.role = "follower"
+            self.node.leader_id = sender_id
+            self.node._persist()
             if previous_index > len(self.node.log):
                 return {
                     "term": self.node.current_term, "success": False,
