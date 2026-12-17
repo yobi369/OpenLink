@@ -2,18 +2,31 @@
 
 ## Current implementation boundary
 
-OpenLink now includes a deterministic Raft protocol model and optional independent
-SQLite persistence for each simulated node's term, vote, log, and commit index.
-Tests restart a three-node cluster from three separate database files and exercise
-quorum behavior under modeled partitions.
+OpenLink includes both a deterministic Raft protocol model and an experimental
+networked runtime. The runtime runs one node per OS process over mutually
+authenticated TLS, persists each node's term, vote, log, and commit index in its
+own SQLite database, and provides randomized elections, heartbeats, quorum
+replication, and follower log catch-up using per-follower `nextIndex` and
+AppendEntries conflict hints.
 
-The transport remains in-memory. The model does not run nodes on separate hosts,
-does not authenticate peer RPCs, and does not implement dynamic membership or
-snapshot compaction. A `ReplicatedCheckpointStore` state machine now commits checkpoint snapshots
-and producer sequence updates through the Raft log and applies them to each
-reachable replica's independent SQLite checkpoint database. Outbox lease/ack
-status remains local to the active leader and may cause safe duplicate handoff
-attempts after failover. This is still not a production multi-host consensus service.
+Integration tests start three independent OS processes with distinct TLS
+identities, listeners, and SQLite files on one host. They verify leader election,
+replicated commits, leader termination, replacement election, restart/catch-up,
+and a controlled leader-isolation scenario. The isolation test injects inbound
+and outbound RPC failures at the runtime boundary; it is not yet an external
+firewall or cross-host partition campaign.
+
+Important boundary: `ReplicatedCheckpointStore` currently uses the deterministic
+in-memory `RaftCluster` model. It has not yet been wired to the networked
+`RaftNodeRuntime` as an application state machine. Therefore the current
+networked runtime demonstrates replicated Raft log entries, not networked
+replication of the checkpoint/producer-sequence application state. Outbox
+lease/ack status remains local to the active leader and may cause safe duplicate
+handoff attempts after failover.
+
+Dynamic membership, joint consensus, snapshot installation/log compaction,
+linearizable reads, independent-host validation, and physical power-loss
+validation remain open. This is not a production multi-host consensus service.
 
 ## Required deployment architecture
 
@@ -58,6 +71,6 @@ attempts after failover. This is still not a production multi-host consensus ser
 ## Status
 
 The in-memory protocol and separate SQLite node-persistence model are implemented
-and tested. The independent-host transport, production identity, checkpoint
-state-machine integration, and actual three-host fault-injection campaign remain
-unimplemented. Do not claim production multi-host consensus until those gates pass.
+and tested. The independent-host deployment/validation, production identity lifecycle, networked
+checkpoint state-machine integration, and actual three-host fault-injection campaign
+remain unimplemented. Do not claim production multi-host consensus until those gates pass.
