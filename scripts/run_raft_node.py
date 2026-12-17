@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import queue
 import signal
 import ssl
 import sys
@@ -121,11 +122,23 @@ def main() -> int:
 
     signal.signal(signal.SIGINT, request_stop)
     signal.signal(signal.SIGTERM, request_stop)
-    runtime.start()
-    print(json.dumps({"event": "started", **status(runtime)}, sort_keys=True), flush=True)
     try:
-        for raw in sys.stdin:
-            if stopped.is_set():
+        runtime.start()
+        print(json.dumps({"event": "started", **status(runtime)}, sort_keys=True), flush=True)
+        commands: queue.Queue[str | None] = queue.Queue()
+
+        def read_commands() -> None:
+            for line in sys.stdin:
+                commands.put(line)
+            commands.put(None)
+
+        threading.Thread(target=read_commands, name="openlink-local-control", daemon=True).start()
+        while not stopped.is_set():
+            try:
+                raw = commands.get(timeout=0.25)
+            except queue.Empty:
+                continue
+            if raw is None:
                 break
             try:
                 request = json.loads(raw)
@@ -141,18 +154,16 @@ def main() -> int:
                     ).encode("utf-8")
                     entry = runtime.propose(payload)
                     response = {
+                        **status(runtime),
                         "event": "committed",
                         "node_id": node.node_id,
                         "index": entry.index,
                         "term": entry.term,
                         "command": request["command"],
-                        **status(runtime),
                     }
                 print(json.dumps(response, sort_keys=True, allow_nan=False), flush=True)
             except Exception as exc:  # keep the control loop alive after a rejected request
                 print(json.dumps({"event": "error", "error": str(exc)}, sort_keys=True), flush=True)
-            if stopped.is_set():
-                break
     finally:
         runtime.stop()
         storage.close()
