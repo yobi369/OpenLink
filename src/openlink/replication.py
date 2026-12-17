@@ -158,67 +158,67 @@ class ReplicatedCheckpointStore:
         store = self.stores[node_id]
         applied = 0
         for entry in entries:
-                try:
-                    command = json.loads(entry.command)
-                    if command["schema"] == "openlink.producer-sequence.v1":
-                        store.accept_authenticated_schedule(
-                            command["producer_id"], command["sequence"],
-                            command["schedule_digest"],
-                        )
-                        applied += 1
-                        continue
-                    if command["schema"] != "openlink.checkpoint-command.v1":
-                        raise ValueError("unknown command schema")
-                    checkpoint = _decode(command["checkpoint_json"])
-                    message_id = command["message_id"]
-                    target_version = command["target_version"]
-                    expected_version = command["expected_version"]
-                    if checkpoint.message_id != message_id:
-                        raise ValueError("checkpoint message ID mismatch")
-                    current = store.load(message_id)
-                    current_version = current.version if current else None
-                    if current_version is not None and current_version > target_version:
-                        continue
-                    if current_version == target_version:
-                        inconsistent = (
-                            _encode(current.checkpoint) != command["checkpoint_json"]
-                            or current.event_cursor != command["event_cursor"]
-                            or current.event_schedule_hash != command["event_schedule_hash"]
-                            or current.delivered != command["delivered"]
-                        )
-                        if command["outbox_idempotency_key"] is not None:
-                            inconsistent = inconsistent or (
-                                store.outbox_status(message_id) is None
-                            )
-                        if inconsistent:
-                            raise ReplicatedStateDivergenceError(
-                                f"{node_id} checkpoint differs from committed log at entry {entry.index}"
-                            )
-                        continue
-                    if current_version != expected_version:
-                        raise ReplicatedStateDivergenceError(
-                            f"{node_id} expected checkpoint version {expected_version}, "
-                            f"found {current_version}"
-                        )
-                    protected = command["protected_outbox_payload"]
-                    protected_bytes = base64.b64decode(protected, validate=True) if protected else None
-                    store.save(
-                        checkpoint,
-                        expected_version=expected_version,
-                        event_cursor=command["event_cursor"],
-                        delivered=command["delivered"],
-                        event_schedule_hash=command["event_schedule_hash"],
-                        outbox_destination=command["outbox_destination"],
-                        protected_outbox_payload=protected_bytes,
-                        outbox_idempotency_key=command["outbox_idempotency_key"],
+            try:
+                command = json.loads(entry.command)
+                if command["schema"] == "openlink.producer-sequence.v1":
+                    store.accept_authenticated_schedule(
+                        command["producer_id"], command["sequence"],
+                        command["schedule_digest"],
                     )
                     applied += 1
-                except ReplicatedStateDivergenceError:
-                    raise
-                except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                    continue
+                if command["schema"] != "openlink.checkpoint-command.v1":
+                    raise ValueError("unknown command schema")
+                checkpoint = _decode(command["checkpoint_json"])
+                message_id = command["message_id"]
+                target_version = command["target_version"]
+                expected_version = command["expected_version"]
+                if checkpoint.message_id != message_id:
+                    raise ValueError("checkpoint message ID mismatch")
+                current = store.load(message_id)
+                current_version = current.version if current else None
+                if current_version is not None and current_version > target_version:
+                    continue
+                if current_version == target_version:
+                    inconsistent = (
+                        _encode(current.checkpoint) != command["checkpoint_json"]
+                        or current.event_cursor != command["event_cursor"]
+                        or current.event_schedule_hash != command["event_schedule_hash"]
+                        or current.delivered != command["delivered"]
+                    )
+                    if command["outbox_idempotency_key"] is not None:
+                        inconsistent = inconsistent or (
+                            store.outbox_status(message_id) is None
+                        )
+                    if inconsistent:
+                        raise ReplicatedStateDivergenceError(
+                            f"{node_id} checkpoint differs from committed log at entry {entry.index}"
+                        )
+                    continue
+                if current_version != expected_version:
                     raise ReplicatedStateDivergenceError(
-                        f"invalid committed checkpoint command at log entry {entry.index}"
-                    ) from exc
+                        f"{node_id} expected checkpoint version {expected_version}, "
+                        f"found {current_version}"
+                    )
+                protected = command["protected_outbox_payload"]
+                protected_bytes = base64.b64decode(protected, validate=True) if protected else None
+                store.save(
+                    checkpoint,
+                    expected_version=expected_version,
+                    event_cursor=command["event_cursor"],
+                    delivered=command["delivered"],
+                    event_schedule_hash=command["event_schedule_hash"],
+                    outbox_destination=command["outbox_destination"],
+                    protected_outbox_payload=protected_bytes,
+                    outbox_idempotency_key=command["outbox_idempotency_key"],
+                )
+                applied += 1
+            except ReplicatedStateDivergenceError:
+                raise
+            except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                raise ReplicatedStateDivergenceError(
+                    f"invalid committed checkpoint command at log entry {entry.index}"
+                ) from exc
         return applied
 
     def _apply_committed(self) -> int:
