@@ -217,6 +217,24 @@ def test_runtime_requires_three_members_and_matching_peer_allowlist(tmp_path):
             {"node-b": ("localhost", 9002)},
         )
 
+    valid_peers = {
+        "node-b": ("localhost", 9002),
+        "node-c": ("localhost", 9003),
+    }
+    with pytest.raises(ValueError, match="increasing pair"):
+        RaftNodeRuntime(
+            RaftNode("node-a"), transport, ("127.0.0.1", 0),
+            valid_peers, election_timeout=(float("nan"), 2.0),
+        )
+    runtime = RaftNodeRuntime(
+        RaftNode("node-a"), transport, ("127.0.0.1", 0),
+        valid_peers,
+    )
+    runtime.start()
+    runtime.stop()
+    with pytest.raises(RuntimeError, match="new runtime instance"):
+        runtime.start()
+
 
 def _process_node_main(peer_id, cert_path, key_path, ca_path, ports, database,
                        commands, statuses):
