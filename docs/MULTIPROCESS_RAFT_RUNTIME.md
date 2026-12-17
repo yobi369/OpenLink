@@ -55,7 +55,7 @@ For clients, peer hostnames must match DNS/IP subjectAltNames in the remote peer
 
 The test suite exercises the runtime at two levels. A threaded integration test starts three runtime instances with distinct TLS identities, TCP listeners, and SQLite databases. A process-level integration test starts three independent OS processes using separate certificates, listeners, and SQLite files; it verifies election, proposal replication, majority commit propagation, leader termination, replacement election, and restart/catch-up of the stopped node.
 
-These process tests use real TCP/TLS sockets on one host. They are meaningful evidence of process isolation and restart recovery, but they are not evidence of cross-host network behavior, adversarial network partition safety, physical power-loss durability, or production readiness.
+The process test uses real TCP/TLS sockets between independent OS processes on one host. The partition test injects bidirectional RPC failures in the runtime while retaining real TLS sockets for the reachable peers. Together they are evidence of process isolation, restart recovery, and majority behavior under a controlled partition model, but they are not evidence of cross-host routing/firewall behavior, arbitrary packet loss/reordering, physical power-loss durability, or production readiness.
 
 ## Explicit limitations and next gates
 
