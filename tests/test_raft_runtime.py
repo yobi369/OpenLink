@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from openlink.raft import NoQuorumError, RaftNode, SQLiteRaftStorage
+from openlink.raft import NoQuorumError, RaftEntry, RaftNode, SQLiteRaftStorage
 from openlink.raft_runtime import PeerAddress, RaftNodeRuntime
 from openlink.transport import TLSJSONPeerTransport
 
