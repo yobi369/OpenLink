@@ -1,3 +1,7 @@
+import socket
+import threading
+import time
+
 from openlink.recovery import run_federation_recovery
 from openlink.replication import (
     NetworkedCheckpointReplica, NetworkedReplicatedCheckpointStore,
@@ -7,6 +11,111 @@ from test_raft_runtime import (
     _cluster_ca, _free_port, _node_certificate, _runtime_set,
 )
 
+
+
+
+class _TCPFaultProxy:
+    """Raw TCP forwarder with a deterministic connection-drop switch."""
+
+    def __init__(self, target_port):
+        self.target = ("127.0.0.1", target_port)
+        self._blocked = threading.Event()
+        self._stop = threading.Event()
+        self._connections = set()
+        self._threads = set()
+        self._lock = threading.RLock()
+        self.listener = socket.socket()
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen()
+        self.listener.settimeout(0.2)
+        self.port = self.listener.getsockname()[1]
+        self._accept_thread = threading.Thread(target=self._accept, daemon=True)
+        self._accept_thread.start()
+
+    def block(self):
+        self._blocked.set()
+
+    def heal(self):
+        self._blocked.clear()
+
+    def _accept(self):
+        while not self._stop.is_set():
+            try:
+                client, _ = self.listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if self._blocked.is_set():
+                client.close()
+                continue
+            worker = threading.Thread(target=self._handle, args=(client,), daemon=True)
+            with self._lock:
+                self._threads.add(worker)
+            worker.start()
+
+    @staticmethod
+    def _pipe(source, destination):
+        try:
+            while True:
+                data = source.recv(65536)
+                if not data:
+                    break
+                destination.sendall(data)
+        except OSError:
+            pass
+        try:
+            destination.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def _handle(self, client):
+        upstream = None
+        try:
+            upstream = socket.create_connection(self.target, timeout=2.0)
+            client.settimeout(None)
+            upstream.settimeout(None)
+            with self._lock:
+                self._connections.update((client, upstream))
+            left = threading.Thread(target=self._pipe, args=(client, upstream), daemon=True)
+            right = threading.Thread(target=self._pipe, args=(upstream, client), daemon=True)
+            left.start()
+            right.start()
+            left.join(timeout=5.0)
+            right.join(timeout=5.0)
+        except OSError:
+            pass
+        finally:
+            for connection in (client, upstream):
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
+            with self._lock:
+                self._connections.discard(client)
+                if upstream is not None:
+                    self._connections.discard(upstream)
+                self._threads.discard(threading.current_thread())
+
+    def close(self):
+        self._stop.set()
+        try:
+            self.listener.close()
+        except OSError:
+            pass
+        with self._lock:
+            for connection in tuple(self._connections):
+                try:
+                    connection.close()
+                except OSError:
+                    pass
+        self._accept_thread.join(timeout=2.0)
+        with self._lock:
+            threads = tuple(self._threads)
+        for thread in threads:
+            thread.join(timeout=2.0)
 
 def checkpoint(step=None):
     kwargs = {"max_step": step} if step is not None else {}
@@ -147,7 +256,7 @@ def test_networked_outbox_operations_require_one_observable_leader(tmp_path):
 
 
 def _process_checkpoint_replica(
-    peer_id, cert_path, key_path, ca_path, ports, raft_database,
+    peer_id, cert_path, key_path, ca_path, ports, peer_ports, raft_database,
     checkpoint_database, commands, statuses,
 ):
     import queue
@@ -165,7 +274,7 @@ def _process_checkpoint_replica(
     server.verify_mode = ssl.CERT_REQUIRED
     members = {"node-a", "node-b", "node-c"}
     peers = {
-        other: PeerAddress("localhost", ports[other])
+        other: PeerAddress("localhost", peer_ports[other])
         for other in members if other != peer_id
     }
     transport = TLSJSONPeerTransport(
@@ -233,6 +342,15 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         for peer in ids
     }
     ports = {peer: _free_port() for peer in ids}
+    proxies = {}
+    peer_ports = {peer: {} for peer in ids}
+    for source in ids:
+        for destination in ids:
+            if source == destination:
+                continue
+            proxy = _TCPFaultProxy(ports[destination])
+            proxies[(source, destination)] = proxy
+            peer_ports[source][destination] = proxy.port
     statuses = context.Queue()
     commands = {peer: context.Queue() for peer in ids}
     processes = {}
@@ -242,7 +360,7 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         process = context.Process(
             target=_process_checkpoint_replica,
             args=(
-                peer, str(cert), str(key), str(ca_path), ports,
+                peer, str(cert), str(key), str(ca_path), ports, peer_ports[peer],
                 str(tmp_path / f"{peer}-process-raft.sqlite"),
                 str(tmp_path / f"{peer}-process-checkpoint.sqlite"),
                 commands[peer], statuses,
@@ -301,9 +419,22 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         )
         assert all(snapshots[peer]["state_version"] == 1 for peer in ids)
 
-        commands[leader_id].put("stop")
-        processes[leader_id].join(timeout=8)
-        assert not processes[leader_id].is_alive()
+        # Drop all TCP paths to/from the leader, keeping the follower pair connected.
+        for (source, destination), proxy in proxies.items():
+            if source == leader_id or destination == leader_id:
+                proxy.block()
+        commands[leader_id].put(("save", checkpoint(2), 1, 1))
+        _, events = collect_until(
+            lambda latest, seen: any(
+                event["event"] == "save_error" and event["node"] == leader_id
+                for event in seen
+            ),
+        )
+        assert any(
+            event["event"] == "save_error" and event["node"] == leader_id
+            for event in events
+        )
+
         remaining = set(ids) - {leader_id}
         snapshots, events = collect_until(
             lambda latest, seen: len([
@@ -332,7 +463,22 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         )
         assert all(snapshots[peer]["state_version"] == 2 for peer in remaining)
 
-        # Restart the old leader with its own original SQLite volumes.
+        # Heal real TCP paths; the former leader must reject its stale suffix and catch up.
+        for proxy in proxies.values():
+            proxy.heal()
+        snapshots, events = collect_until(
+            lambda latest, seen: all(
+                latest.get(peer, {}).get("state_version") == 2
+                and latest.get(peer, {}).get("commit_index", 0) >= 2
+                for peer in ids
+            ),
+        )
+        assert snapshots[leader_id]["state_version"] == 2
+
+        # Restart the healed former leader using its original SQLite volumes.
+        commands[leader_id].put("stop")
+        processes[leader_id].join(timeout=8)
+        assert not processes[leader_id].is_alive()
         launch(leader_id)
         snapshots, events = collect_until(
             lambda latest, seen: (
@@ -351,6 +497,8 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
                 if process.is_alive():
                     process.terminate()
                     process.join(timeout=5)
+        for proxy in proxies.values():
+            proxy.close()
         for command_queue in commands.values():
             command_queue.close()
         statuses.close()
