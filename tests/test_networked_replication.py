@@ -1,3 +1,7 @@
+import socket
+import threading
+import time
+
 from openlink.recovery import run_federation_recovery
 from openlink.replication import (
     NetworkedCheckpointReplica, NetworkedReplicatedCheckpointStore,
@@ -7,6 +11,111 @@ from test_raft_runtime import (
     _cluster_ca, _free_port, _node_certificate, _runtime_set,
 )
 
+
+
+
+class _TCPFaultProxy:
+    """Raw TCP forwarder with a deterministic connection-drop switch."""
+
+    def __init__(self, target_port):
+        self.target = ("127.0.0.1", target_port)
+        self._blocked = threading.Event()
+        self._stop = threading.Event()
+        self._connections = set()
+        self._threads = set()
+        self._lock = threading.RLock()
+        self.listener = socket.socket()
+        self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen()
+        self.listener.settimeout(0.2)
+        self.port = self.listener.getsockname()[1]
+        self._accept_thread = threading.Thread(target=self._accept, daemon=True)
+        self._accept_thread.start()
+
+    def block(self):
+        self._blocked.set()
+
+    def heal(self):
+        self._blocked.clear()
+
+    def _accept(self):
+        while not self._stop.is_set():
+            try:
+                client, _ = self.listener.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if self._blocked.is_set():
+                client.close()
+                continue
+            worker = threading.Thread(target=self._handle, args=(client,), daemon=True)
+            with self._lock:
+                self._threads.add(worker)
+            worker.start()
+
+    @staticmethod
+    def _pipe(source, destination):
+        try:
+            while True:
+                data = source.recv(65536)
+                if not data:
+                    break
+                destination.sendall(data)
+        except OSError:
+            pass
+        try:
+            destination.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def _handle(self, client):
+        upstream = None
+        try:
+            upstream = socket.create_connection(self.target, timeout=2.0)
+            client.settimeout(None)
+            upstream.settimeout(None)
+            with self._lock:
+                self._connections.update((client, upstream))
+            left = threading.Thread(target=self._pipe, args=(client, upstream), daemon=True)
+            right = threading.Thread(target=self._pipe, args=(upstream, client), daemon=True)
+            left.start()
+            right.start()
+            left.join(timeout=5.0)
+            right.join(timeout=5.0)
+        except OSError:
+            pass
+        finally:
+            for connection in (client, upstream):
+                if connection is not None:
+                    try:
+                        connection.close()
+                    except OSError:
+                        pass
+            with self._lock:
+                self._connections.discard(client)
+                if upstream is not None:
+                    self._connections.discard(upstream)
+                self._threads.discard(threading.current_thread())
+
+    def close(self):
+        self._stop.set()
+        try:
+            self.listener.close()
+        except OSError:
+            pass
+        with self._lock:
+            for connection in tuple(self._connections):
+                try:
+                    connection.close()
+                except OSError:
+                    pass
+        self._accept_thread.join(timeout=2.0)
+        with self._lock:
+            threads = tuple(self._threads)
+        for thread in threads:
+            thread.join(timeout=2.0)
 
 def checkpoint(step=None):
     kwargs = {"max_step": step} if step is not None else {}
@@ -147,7 +256,7 @@ def test_networked_outbox_operations_require_one_observable_leader(tmp_path):
 
 
 def _process_checkpoint_replica(
-    peer_id, cert_path, key_path, ca_path, ports, raft_database,
+    peer_id, cert_path, key_path, ca_path, peer_ports, raft_database,
     checkpoint_database, commands, statuses,
 ):
     import queue
@@ -165,7 +274,7 @@ def _process_checkpoint_replica(
     server.verify_mode = ssl.CERT_REQUIRED
     members = {"node-a", "node-b", "node-c"}
     peers = {
-        other: PeerAddress("localhost", ports[other])
+        other: PeerAddress("localhost", peer_ports[other])
         for other in members if other != peer_id
     }
     transport = TLSJSONPeerTransport(
