@@ -216,3 +216,169 @@ def test_runtime_requires_three_members_and_matching_peer_allowlist(tmp_path):
             RaftNode("node-a"), transport, ("127.0.0.1", 0),
             {"node-b": ("localhost", 9002)},
         )
+
+
+def _process_node_main(peer_id, cert_path, key_path, ca_path, ports, database,
+                       commands, statuses):
+    import queue
+
+    client = ssl.create_default_context(cafile=ca_path)
+    client.load_cert_chain(cert_path, key_path)
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert_path, key_path)
+    server.load_verify_locations(cafile=ca_path)
+    server.verify_mode = ssl.CERT_REQUIRED
+    members = {"node-a", "node-b", "node-c"}
+    peers = {
+        other: PeerAddress("localhost", ports[other])
+        for other in members if other != peer_id
+    }
+    transport = TLSJSONPeerTransport(
+        peer_id, client_context=client, server_context=server,
+        allowed_peer_ids=set(peers), timeout=0.5,
+    )
+    storage = SQLiteRaftStorage(database)
+    node = RaftNode(peer_id, storage=storage)
+    runtime = RaftNodeRuntime(
+        node, transport, ("127.0.0.1", ports[peer_id]), peers,
+        election_timeout=(0.55, 0.9), heartbeat_interval=0.12,
+        random_seed={"node-a": 11, "node-b": 22, "node-c": 33}[peer_id],
+    )
+    runtime.start()
+    statuses.put({"event": "ready", "node": peer_id})
+    try:
+        while True:
+            try:
+                command = commands.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if command == "stop":
+                break
+            if command == "snapshot":
+                statuses.put({
+                    "event": "snapshot", "node": peer_id,
+                    "role": node.role, "term": node.current_term,
+                    "commit_index": node.commit_index,
+                    "log": [entry.command.decode("utf-8") for entry in node.log],
+                })
+            elif isinstance(command, tuple) and command[0] == "propose":
+                try:
+                    entry = runtime.propose(command[1])
+                    statuses.put({
+                        "event": "proposed", "node": peer_id, "index": entry.index,
+                    })
+                except Exception as exc:
+                    statuses.put({
+                        "event": "proposal_error", "node": peer_id, "error": str(exc),
+                    })
+    finally:
+        runtime.stop()
+        storage.close()
+        statuses.put({"event": "stopped", "node": peer_id})
+
+
+def test_three_raft_nodes_run_in_independent_os_processes_and_restart(tmp_path):
+    import multiprocessing
+    import queue
+
+    context = multiprocessing.get_context("spawn")
+    ids = ("node-a", "node-b", "node-c")
+    ca_key, ca_name, ca_path = _cluster_ca(tmp_path)
+    certificates = {
+        peer: _node_certificate(tmp_path, peer, ca_key, ca_name)
+        for peer in ids
+    }
+    ports = {peer: _free_port() for peer in ids}
+    statuses = context.Queue()
+    commands = {peer: context.Queue() for peer in ids}
+    processes = {}
+
+    def launch(peer):
+        cert, key = certificates[peer]
+        process = context.Process(
+            target=_process_node_main,
+            args=(
+                peer, str(cert), str(key), str(ca_path), ports[peer],
+                str(tmp_path / f"{peer}.process.sqlite"),
+                commands[peer], statuses,
+            ),
+        )
+        process.start()
+        processes[peer] = process
+
+    def collect_until(predicate, timeout=12.0):
+        latest = {}
+        events = []
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for peer in ids:
+                if peer in processes and processes[peer].is_alive():
+                    commands[peer].put("snapshot")
+            try:
+                while True:
+                    event = statuses.get(timeout=0.1)
+                    events.append(event)
+                    if event["event"] == "snapshot":
+                        latest[event["node"]] = event
+                    if predicate(latest, events):
+                        return latest, events
+            except queue.Empty:
+                pass
+        return latest, events
+
+    try:
+        for peer in ids:
+            launch(peer)
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                len([event for event in seen if event["event"] == "ready"]) == 3
+                and len([state for state in latest.values() if state["role"] == "leader"]) == 1
+            ),
+        )
+        leaders = [peer for peer, state in snapshots.items() if state["role"] == "leader"]
+        assert len(leaders) == 1
+        leader_id = leaders[0]
+        commands[leader_id].put(("propose", b"separate-process-proof"))
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                len([event for event in seen if event["event"] == "proposed"]) >= 1
+                and all(latest.get(peer, {}).get("commit_index") == 1 for peer in ids)
+            ),
+        )
+        assert all(snapshots[peer]["log"] == ["separate-process-proof"] for peer in ids)
+
+        commands[leader_id].put("stop")
+        processes[leader_id].join(timeout=5)
+        assert not processes[leader_id].is_alive()
+        remaining = set(ids) - {leader_id}
+        snapshots, events = collect_until(
+            lambda latest, seen: len([
+                peer for peer in remaining
+                if latest.get(peer, {}).get("role") == "leader"
+            ]) == 1,
+        )
+        replacement = next(
+            peer for peer in remaining if snapshots[peer]["role"] == "leader"
+        )
+        launch(leader_id)
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                latest.get(leader_id, {}).get("commit_index") == 1
+                and latest.get(leader_id, {}).get("log") == ["separate-process-proof"]
+            ),
+            timeout=12.0,
+        )
+        assert snapshots[leader_id]["commit_index"] == 1
+        assert snapshots[leader_id]["log"] == ["separate-process-proof"]
+        assert processes[replacement].is_alive()
+    finally:
+        for peer, process in processes.items():
+            if process.is_alive():
+                commands[peer].put("stop")
+                process.join(timeout=5)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=5)
+        for command_queue in commands.values():
+            command_queue.close()
+        statuses.close()
