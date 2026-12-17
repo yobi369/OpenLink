@@ -9,6 +9,7 @@ remain separate validation gates.
 """
 from __future__ import annotations
 
+import math
 import random
 import socket
 import threading
@@ -85,12 +86,14 @@ class RaftNodeRuntime:
         if (
             isinstance(low, bool) or isinstance(high, bool)
             or not isinstance(low, (int, float)) or not isinstance(high, (int, float))
+            or not math.isfinite(low) or not math.isfinite(high)
             or low <= 0 or high <= low
         ):
             raise ValueError("election_timeout must be an increasing pair of positive seconds")
         if (
             isinstance(heartbeat_interval, bool)
             or not isinstance(heartbeat_interval, (int, float))
+            or not math.isfinite(heartbeat_interval)
             or heartbeat_interval <= 0 or heartbeat_interval >= low
         ):
             raise ValueError("heartbeat_interval must be positive and shorter than minimum election timeout")
@@ -109,6 +112,7 @@ class RaftNodeRuntime:
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._listener: socket.socket | None = None
+        self._started_once = False
         self._server_thread: threading.Thread | None = None
         self._consensus_thread: threading.Thread | None = None
         self._connection_threads: set[threading.Thread] = set()
@@ -125,8 +129,11 @@ class RaftNodeRuntime:
         self._election_deadline = time.monotonic() + self._random.uniform(*self.election_timeout)
 
     def start(self) -> tuple[str, int]:
+        if self._started_once:
+            raise RuntimeError("create a new runtime instance to restart a stopped node")
         if self._listener is not None:
             raise RuntimeError("Raft node runtime is already started")
+        self._started_once = True
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(self.bind_address)
