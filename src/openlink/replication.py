@@ -494,6 +494,10 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
                         committed += 1
             required = len(self.runtimes) if require_all else self.majority
             if committed >= required:
+                # A follower may advance its commit index between the first
+                # application pass and this count; apply once more before
+                # reporting that the requested replica set is synchronized.
+                self._apply_committed()
                 return committed
             time.sleep(0.025)
         raise TimeoutError(f"Raft commit index {index} did not reach the required replica count")
