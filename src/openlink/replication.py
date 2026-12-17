@@ -154,11 +154,10 @@ class ReplicatedCheckpointStore:
         }
         return json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
 
-    def _apply_committed(self) -> int:
+    def _apply_entries(self, node_id: str, entries) -> int:
+        store = self.stores[node_id]
         applied = 0
-        for node_id in self.cluster.nodes:
-            store = self.stores[node_id]
-            for entry in self.cluster.committed_entries(node_id):
+        for entry in entries:
                 try:
                     command = json.loads(entry.command)
                     if command["schema"] == "openlink.producer-sequence.v1":
@@ -220,6 +219,14 @@ class ReplicatedCheckpointStore:
                     raise ReplicatedStateDivergenceError(
                         f"invalid committed checkpoint command at log entry {entry.index}"
                     ) from exc
+        return applied
+
+    def _apply_committed(self) -> int:
+        applied = 0
+        for node_id in self.cluster.nodes:
+            applied += self._apply_entries(
+                node_id, self.cluster.committed_entries(node_id),
+            )
         return applied
 
     def synchronize(self) -> int:
