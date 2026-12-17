@@ -11,6 +11,7 @@ import base64
 import json
 import math
 import time
+import threading
 from pathlib import Path
 from typing import Mapping
 
@@ -329,6 +330,8 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
         }
         self._started = False
         self._closed = False
+        self._apply_locks = {node_id: threading.RLock() for node_id in expected}
+        self._proposal_lock = threading.RLock()
         self.majority = len(expected) // 2 + 1
 
     @property
@@ -394,6 +397,12 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
     def _selected_node(self) -> str:
         return self.leader_id or next(iter(self.stores))
 
+    def _require_leader_id(self) -> str:
+        leader_id = self.leader_id
+        if leader_id is None:
+            raise RuntimeError("a single observable Raft leader is required")
+        return leader_id
+
     def load(self, message_id_or_node_id: str, message_id: str | None = None):
         if message_id is None:
             selected = self._selected_node()
@@ -413,9 +422,7 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
     def accept_authenticated_schedule(
         self, producer_id: str, sequence: int, schedule_digest: str
     ) -> None:
-        leader_id = self.leader_id
-        if leader_id is None:
-            raise RuntimeError("a single observable Raft leader is required")
+        leader_id = self._require_leader_id()
         store = self.stores[leader_id]
         if store.has_authenticated_schedule(producer_id, sequence, schedule_digest):
             return
@@ -433,23 +440,24 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
         return self.stores[self._selected_node()].is_delivered(message_id)
 
     def claim_outbox(self, *args, **kwargs):
-        return self.stores[self._selected_node()].claim_outbox(*args, **kwargs)
+        return self.stores[self._require_leader_id()].claim_outbox(*args, **kwargs)
 
     def acknowledge_outbox(self, *args, **kwargs):
-        return self.stores[self._selected_node()].acknowledge_outbox(*args, **kwargs)
+        return self.stores[self._require_leader_id()].acknowledge_outbox(*args, **kwargs)
 
     def release_outbox(self, *args, **kwargs):
-        return self.stores[self._selected_node()].release_outbox(*args, **kwargs)
+        return self.stores[self._require_leader_id()].release_outbox(*args, **kwargs)
 
     def outbox_status(self, message_id: str):
-        return self.stores[self._selected_node()].outbox_status(message_id)
+        return self.stores[self._require_leader_id()].outbox_status(message_id)
 
     def _apply_committed(self) -> int:
         applied = 0
         for node_id, runtime in self.runtimes.items():
-            with runtime._lock:
-                committed = tuple(runtime.node.log[:runtime.node.commit_index])
-            applied += self._apply_entries(node_id, committed)
+            with self._apply_locks[node_id]:
+                with runtime._lock:
+                    committed = tuple(runtime.node.log[:runtime.node.commit_index])
+                applied += self._apply_entries(node_id, committed)
         return applied
 
     def synchronize(self) -> int:
