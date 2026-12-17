@@ -58,7 +58,7 @@ def test_append_entries_applies_authenticated_leader_log_and_commit():
         }],
         "leader_commit": 1, "replace_log": False,
     })
-    assert response == {"term": 1, "success": True}
+    assert response == {"term": 1, "success": True, "conflict_index": None}
     assert node.log == [RaftEntry(1, 1, b"checkpoint-event")]
     assert node.commit_index == 1
 
@@ -96,6 +96,37 @@ def test_replace_log_reconciles_only_uncommitted_suffixes():
     assert rpc("node-a", replacement)["success"] is False
     assert len(node.log) == 2
     assert node.commit_index == 2
+
+
+def test_append_entries_returns_conflict_index_for_short_and_mismatched_logs():
+    node, rpc = handler()
+    encoded = lambda value: base64.b64encode(value).decode("ascii")
+    entries = [
+        {"index": 1, "term": 1, "command_b64": encoded(b"one")},
+        {"index": 2, "term": 1, "command_b64": encoded(b"two")},
+        {"index": 3, "term": 2, "command_b64": encoded(b"three")},
+        {"index": 4, "term": 2, "command_b64": encoded(b"four")},
+    ]
+    accepted = rpc("node-a", {
+        "rpc": "append_entries", "term": 2, "leader_id": "node-a",
+        "previous_index": 0, "previous_term": 0,
+        "entries": entries, "leader_commit": 0, "replace_log": False,
+    })
+    assert accepted["success"] is True
+
+    mismatch = rpc("node-a", {
+        "rpc": "append_entries", "term": 2, "leader_id": "node-a",
+        "previous_index": 4, "previous_term": 1,
+        "entries": [], "leader_commit": 0, "replace_log": False,
+    })
+    assert mismatch == {"term": 2, "success": False, "conflict_index": 3}
+
+    too_short = rpc("node-a", {
+        "rpc": "append_entries", "term": 2, "leader_id": "node-a",
+        "previous_index": 7, "previous_term": 2,
+        "entries": [], "leader_commit": 0, "replace_log": False,
+    })
+    assert too_short == {"term": 2, "success": False, "conflict_index": 5}
 
 
 def test_append_entries_rejects_leader_spoofing_and_malformed_commands():
@@ -147,7 +178,7 @@ def test_rpc_client_encodes_request_vote_and_validates_response():
 
 
 def test_rpc_client_encodes_append_entries_and_rejects_malformed_response():
-    transport = RecordingTransport({"term": 3, "success": True})
+    transport = RecordingTransport({"term": 3, "success": True, "conflict_index": None})
     client = RaftPeerRPCClient(transport)
     response = client.append_entries(
         "node-b", "localhost", 9000, term=3, previous_index=0,
@@ -156,6 +187,7 @@ def test_rpc_client_encodes_append_entries_and_rejects_malformed_response():
     )
     assert response.term == 3
     assert response.success is True
+    assert response.conflict_index is None
     assert transport.last_request[3]["entries"] == [{
         "index": 1, "term": 3,
         "command_b64": base64.b64encode(b"replicate-me").decode("ascii"),
