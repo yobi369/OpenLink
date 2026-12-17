@@ -107,7 +107,7 @@ and key paths. Every node's peer map must list the same two other members and
 use the actual names/IPs present in their certificates. Create the database
 directory on the dedicated persistent volume before launch.
 
-Start one process per host in a terminal or a supervised research session:
+Start one foreground process per host in a terminal and keep the terminal session open:
 
     .venv/bin/python scripts/run_raft_node.py --config /etc/openlink/node-a.json
 
@@ -123,8 +123,10 @@ the cluster-wide committed index. A follower's `status` response reports its
 local commit index. A proposal error is not a commit. Preserve the complete
 stdout/stderr stream from each node.
 
-The control interface is local stdin/stdout, not a network API. Do not bind a
-remote management socket or expose a shell/control port to the network.
+The control interface is local stdin/stdout, not a network API. Keep stdin open:
+EOF on stdin stops the process. This foreground runner is not a systemd-ready
+daemon. Do not bind a remote management socket or expose a shell/control port
+to the network.
 
 ## Baseline and fault campaign
 
