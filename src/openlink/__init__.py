@@ -57,6 +57,10 @@ from .storage import (
     SQLiteCheckpointStore, StoredRecoveryState, OutboxRecord,
 )
 from .topology import NetworkTopology, NoRouteError
+from .transport import (
+    PeerAuthenticationError, PeerProtocolError, PeerTransportError,
+    TLSJSONPeerTransport, receive_frame, send_frame,
+)
 from .traffic import TrafficConfig, TrafficMessageResult, TrafficReport, run_traffic_workload
 
 __all__ = [
@@ -89,6 +93,8 @@ __all__ = [
     "run_packet_benchmark", "run_packet_benchmark_sweep", "relay_federated_message",
     "run_packet_workload", "run_strategy_comparison", "run_traffic_workload",
     "select_federated_route",
+    "PeerAuthenticationError", "PeerProtocolError", "PeerTransportError",
+    "TLSJSONPeerTransport", "receive_frame", "send_frame",
 ]
 
 __version__ = "0.16.0"
