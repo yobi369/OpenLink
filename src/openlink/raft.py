@@ -205,7 +205,7 @@ class RaftNode:
             if existing_index == len(self.log):
                 self.log.append(entry)
             previous_index = entry.index
-        self.commit_index = min(leader_commit, len(self.log))
+        self.commit_index = max(self.commit_index, min(leader_commit, len(self.log)))
         self._persist()
         return True
 

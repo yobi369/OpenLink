@@ -276,6 +276,7 @@ class RaftNodeRuntime:
             term = self.node.current_term
             log = tuple(self.node.log)
             commit_index = self.node.commit_index
+            replicated_index = len(log)
         acknowledgements = 1
         higher_term: int | None = None
         for peer_id in self.peers:
@@ -304,12 +305,17 @@ class RaftNodeRuntime:
                 raise NotLeaderError("leader stepped down after receiving a higher term")
             if self.node.current_term != term or self.node.role != "leader":
                 raise NotLeaderError("leadership changed during replication")
+            # Only advance through the exact prefix captured before network I/O.
+            # Another concurrent proposal may have appended entries while peers
+            # were acknowledging this batch; those later entries are not covered
+            # by this quorum and must not be marked committed here.
             if (
                 acknowledgements >= self.majority
-                and self.node.log
-                and self.node.log[-1].term == term
+                and replicated_index > self.node.commit_index
+                and log
+                and log[-1].term == term
             ):
-                self.node.commit_index = len(self.node.log)
+                self.node.commit_index = replicated_index
                 self.node._persist()
             self._last_heartbeat = time.monotonic()
         # Send the newly advanced commit index to followers in the next heartbeat.
