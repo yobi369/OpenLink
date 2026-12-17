@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Mapping
 
-from .raft import RaftCluster
+from .raft import NotLeaderError, RaftCluster
 from .raft_runtime import RaftNodeRuntime
 from .recovery import RecoveryCheckpoint
 from .storage import SQLiteCheckpointStore, _decode, _encode
@@ -592,3 +592,253 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
         self.runtimes[leader_id].propose(command)
         self._apply_committed()
         return 1 if expected_version is None else expected_version + 1
+
+
+class NetworkedCheckpointReplica(ReplicatedCheckpointStore):
+    """Process-local checkpoint state machine for exactly one networked Raft node.
+
+    Deploy one instance in each node process. Each replica owns only its local
+    checkpoint database and applies only the committed prefix observed on its
+    own RaftNodeRuntime. The runtime transports log entries; this class applies
+    checkpoint and producer-sequence commands locally after commit.
+    """
+
+    def __init__(
+        self,
+        runtime: RaftNodeRuntime,
+        *,
+        checkpoint_database_path: str | Path,
+    ) -> None:
+        if not isinstance(runtime, RaftNodeRuntime):
+            raise TypeError("runtime must be a RaftNodeRuntime")
+        if runtime._started_once:
+            raise ValueError("runtime must not be started before replica construction")
+        self.runtime = runtime
+        self.node_id = runtime.node.node_id
+        self.stores = {
+            self.node_id: SQLiteCheckpointStore(checkpoint_database_path),
+        }
+        self._apply_lock = threading.RLock()
+        self._proposal_lock = threading.RLock()
+        self._stop_event = threading.Event()
+        self._worker: threading.Thread | None = None
+        self._started = False
+        self._closed = False
+        self._worker_error: Exception | None = None
+
+    @property
+    def leader_id(self) -> str | None:
+        with self.runtime._lock:
+            return self.node_id if self.runtime.node.role == "leader" else None
+
+    def start(self) -> tuple[str, int]:
+        if self._closed:
+            raise RuntimeError("networked checkpoint replica is closed")
+        if self._started:
+            raise RuntimeError("networked checkpoint replica is already started")
+        address = self.runtime.start()
+        self._started = True
+        self._worker = threading.Thread(
+            target=self._apply_loop,
+            name=f"openlink-checkpoint-apply-{self.node_id}",
+            daemon=True,
+        )
+        self._worker.start()
+        return address
+
+    def wait_for_leader(self, timeout: float = 10.0) -> str:
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint replica must be started and open")
+        if (
+            isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= 0
+        ):
+            raise ValueError("timeout must be a finite positive number of seconds")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self._raise_worker_error()
+            leader = self.leader_id
+            if leader is not None:
+                return leader
+            time.sleep(0.025)
+        raise TimeoutError("this replica did not become the elected Raft leader")
+
+    def _raise_worker_error(self) -> None:
+        if self._worker_error is not None:
+            raise RuntimeError("checkpoint state-machine application failed") from self._worker_error
+
+    def _apply_committed(self) -> int:
+        with self._apply_lock:
+            with self.runtime._lock:
+                committed = tuple(
+                    self.runtime.node.log[:self.runtime.node.commit_index]
+                )
+            return self._apply_entries(self.node_id, committed)
+
+    def _apply_loop(self) -> None:
+        while not self._stop_event.wait(0.025):
+            try:
+                self._apply_committed()
+            except Exception as exc:
+                self._worker_error = exc
+                self._stop_event.set()
+                return
+
+    def synchronize(self) -> int:
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint replica must be started and open")
+        self._raise_worker_error()
+        return self._apply_committed()
+
+    def wait_for_commit(self, index: int, timeout: float = 10.0) -> int:
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint replica must be started and open")
+        if isinstance(index, bool) or not isinstance(index, int) or index < 1:
+            raise ValueError("index must be a positive integer")
+        if (
+            isinstance(timeout, bool) or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout) or timeout <= 0
+        ):
+            raise ValueError("timeout must be a finite positive number of seconds")
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self._raise_worker_error()
+            self._apply_committed()
+            with self.runtime._lock:
+                committed = self.runtime.node.commit_index
+            if committed >= index:
+                return committed
+            time.sleep(0.025)
+        raise TimeoutError(f"local Raft commit index {index} was not reached")
+
+    def load(self, message_id: str):
+        return self.stores[self.node_id].load(message_id)
+
+    def has_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> bool:
+        return self.stores[self.node_id].has_authenticated_schedule(
+            producer_id, sequence, schedule_digest,
+        )
+
+    def accept_authenticated_schedule(
+        self, producer_id: str, sequence: int, schedule_digest: str
+    ) -> None:
+        with self._proposal_lock:
+            if not self._started or self._closed:
+                raise RuntimeError("networked checkpoint replica must be started and open")
+            self._raise_worker_error()
+            if self.leader_id is None:
+                raise NotLeaderError("only the elected local leader can accept a signed schedule")
+            store = self.stores[self.node_id]
+            if store.has_authenticated_schedule(producer_id, sequence, schedule_digest):
+                return
+            store.validate_authenticated_schedule(producer_id, sequence, schedule_digest)
+            command = json.dumps({
+                "schema": "openlink.producer-sequence.v1",
+                "producer_id": producer_id,
+                "sequence": sequence,
+                "schedule_digest": schedule_digest,
+            }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            self.runtime.propose(command)
+            self._apply_committed()
+
+    def is_delivered(self, message_id: str) -> bool:
+        return self.stores[self.node_id].is_delivered(message_id)
+
+    def _require_local_leader(self) -> SQLiteCheckpointStore:
+        if self.leader_id is None:
+            raise NotLeaderError("outbox operations require the elected local leader")
+        return self.stores[self.node_id]
+
+    def claim_outbox(self, *args, **kwargs):
+        return self._require_local_leader().claim_outbox(*args, **kwargs)
+
+    def acknowledge_outbox(self, *args, **kwargs):
+        return self._require_local_leader().acknowledge_outbox(*args, **kwargs)
+
+    def release_outbox(self, *args, **kwargs):
+        return self._require_local_leader().release_outbox(*args, **kwargs)
+
+    def outbox_status(self, message_id: str):
+        return self._require_local_leader().outbox_status(message_id)
+
+    def save(
+        self,
+        checkpoint: RecoveryCheckpoint,
+        *,
+        expected_version: int | None,
+        event_cursor: int = 0,
+        delivered: bool = False,
+        event_schedule_hash: str | None = None,
+        outbox_destination: str | None = None,
+        protected_outbox_payload: bytes | None = None,
+        outbox_idempotency_key: str | None = None,
+    ) -> int:
+        with self._proposal_lock:
+            if not self._started or self._closed:
+                raise RuntimeError("networked checkpoint replica must be started and open")
+            self._raise_worker_error()
+            if self.leader_id is None:
+                raise NotLeaderError("only the elected local leader can save checkpoints")
+            if not isinstance(checkpoint, RecoveryCheckpoint):
+                raise TypeError("checkpoint must be a RecoveryCheckpoint")
+            if expected_version is not None and (
+                isinstance(expected_version, bool) or not isinstance(expected_version, int)
+                or expected_version < 1
+            ):
+                raise ValueError("expected_version must be a positive integer or None")
+            if isinstance(event_cursor, bool) or not isinstance(event_cursor, int) or event_cursor < 0:
+                raise ValueError("event_cursor must be a non-negative integer")
+            if not isinstance(delivered, bool):
+                raise TypeError("delivered must be boolean")
+            if event_schedule_hash is not None and (
+                not isinstance(event_schedule_hash, str) or len(event_schedule_hash) != 64
+                or any(char not in "0123456789abcdef" for char in event_schedule_hash)
+            ):
+                raise ValueError("event_schedule_hash must be a lowercase SHA-256 hex digest")
+            if delivered and checkpoint.current_node not in checkpoint.completed_nodes:
+                raise ValueError("delivered checkpoint must include its current node")
+            outbox_values = (outbox_destination, protected_outbox_payload, outbox_idempotency_key)
+            if any(value is not None for value in outbox_values):
+                if not delivered:
+                    raise ValueError("outbox handoff can only be committed with a delivered checkpoint")
+                if not isinstance(outbox_destination, str) or not outbox_destination.strip():
+                    raise ValueError("outbox_destination must not be empty")
+                if not isinstance(protected_outbox_payload, bytes) or not protected_outbox_payload:
+                    raise ValueError("protected_outbox_payload must be non-empty bytes")
+                if not isinstance(outbox_idempotency_key, str) or not outbox_idempotency_key.strip():
+                    raise ValueError("outbox_idempotency_key must not be empty")
+            store = self.stores[self.node_id]
+            current = store.load(checkpoint.message_id)
+            current_version = current.version if current else None
+            if current_version != expected_version:
+                raise ReplicatedStateDivergenceError(
+                    f"local checkpoint version is {current_version}, expected {expected_version}"
+                )
+            command = self._command(
+                checkpoint, expected_version, event_cursor, delivered, event_schedule_hash,
+                outbox_destination, protected_outbox_payload, outbox_idempotency_key,
+            )
+            self.runtime.propose(command)
+            self._apply_committed()
+            return 1 if expected_version is None else expected_version + 1
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._stop_event.set()
+        if self._worker is not None:
+            self._worker.join(timeout=5.0)
+        self.runtime.stop()
+        self.stores[self.node_id].close()
+        if self.runtime.node.storage is not None:
+            self.runtime.node.storage.close()
+        self._closed = True
+
+    def __enter__(self):
+        self.start()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.close()
