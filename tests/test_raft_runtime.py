@@ -462,3 +462,49 @@ def test_concurrent_append_cannot_be_committed_by_earlier_quorum(monkeypatch, tm
         assert leader.node.commit_index == 1
     finally:
         _stop_all(runtimes)
+
+
+def test_isolated_leader_cannot_commit_and_majority_recovers_after_partition(monkeypatch, tmp_path):
+    runtimes = _runtime_set(tmp_path, election_timeout=(0.4, 0.65))
+    try:
+        for runtime in runtimes.values():
+            runtime.start()
+        assert _wait_until(lambda: _leader(runtimes) is not None)
+        isolated = _leader(runtimes)
+        isolated_id = isolated.node.node_id
+        followers = {
+            key: value for key, value in runtimes.items() if key != isolated_id
+        }
+
+        original_call_peer = isolated._call_peer
+        original_rpc_handler = isolated._rpc_handler
+
+        def deny_outbound(*args, **kwargs):
+            raise OSError("injected network partition")
+
+        def deny_inbound(*args, **kwargs):
+            raise OSError("injected network partition")
+
+        monkeypatch.setattr(isolated, "_call_peer", deny_outbound)
+        monkeypatch.setattr(isolated, "_rpc_handler", deny_inbound)
+
+        assert _wait_until(lambda: _leader(followers) is not None, timeout=5.0)
+        replacement = _leader(followers)
+        entry = replacement.propose(b"majority-partition-commit")
+        assert entry.index == 1
+        assert _wait_until(lambda: all(
+            runtime.node.commit_index == 1 for runtime in followers.values()
+        ))
+        assert isolated.node.commit_index == 0
+
+        # Heal both directions. The stale former leader must step down and catch up.
+        monkeypatch.setattr(isolated, "_call_peer", original_call_peer)
+        monkeypatch.setattr(isolated, "_rpc_handler", original_rpc_handler)
+        assert _wait_until(lambda: (
+            isolated.node.role == "follower"
+            and isolated.node.commit_index == 1
+            and len(isolated.node.log) == 1
+        ), timeout=6.0)
+        assert isolated.node.log[0].command == b"majority-partition-commit"
+    finally:
+        _stop_all(runtimes)
