@@ -195,6 +195,9 @@ class RaftNode:
             if existing_index < len(self.log):
                 existing = self.log[existing_index]
                 if existing.term != entry.term:
+                    if entry.index <= self.commit_index:
+                        self._persist()
+                        return False
                     del self.log[existing_index:]
                 elif existing.command != entry.command:
                     raise ValueError("Raft log matching invariant violated")
