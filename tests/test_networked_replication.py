@@ -1,7 +1,11 @@
 from openlink.recovery import run_federation_recovery
-from openlink.replication import NetworkedReplicatedCheckpointStore
+from openlink.replication import (
+    NetworkedCheckpointReplica, NetworkedReplicatedCheckpointStore,
+)
 from test_recovery import make_message, make_registry, make_topology
-from test_raft_runtime import _runtime_set
+from test_raft_runtime import (
+    _cluster_ca, _free_port, _node_certificate, _runtime_set,
+)
 
 
 def checkpoint(step=None):
@@ -140,3 +144,213 @@ def test_networked_outbox_operations_require_one_observable_leader(tmp_path):
             replicated.save(checkpoint(1), expected_version=None)
     finally:
         replicated.close()
+
+
+def _process_checkpoint_replica(
+    peer_id, cert_path, key_path, ca_path, ports, raft_database,
+    checkpoint_database, commands, statuses,
+):
+    import queue
+    import ssl
+
+    from openlink.raft import RaftNode, SQLiteRaftStorage
+    from openlink.raft_runtime import PeerAddress, RaftNodeRuntime
+    from openlink.transport import TLSJSONPeerTransport
+
+    client = ssl.create_default_context(cafile=ca_path)
+    client.load_cert_chain(cert_path, key_path)
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert_path, key_path)
+    server.load_verify_locations(cafile=ca_path)
+    server.verify_mode = ssl.CERT_REQUIRED
+    members = {"node-a", "node-b", "node-c"}
+    peers = {
+        other: PeerAddress("localhost", ports[other])
+        for other in members if other != peer_id
+    }
+    transport = TLSJSONPeerTransport(
+        peer_id, client_context=client, server_context=server,
+        allowed_peer_ids=set(peers), timeout=0.6,
+    )
+    node = RaftNode(peer_id, storage=SQLiteRaftStorage(raft_database))
+    runtime = RaftNodeRuntime(
+        node, transport, ("127.0.0.1", ports[peer_id]), peers,
+        election_timeout=(0.6, 0.9), heartbeat_interval=0.12,
+        random_seed={"node-a": 11, "node-b": 22, "node-c": 33}[peer_id],
+    )
+    replica = NetworkedCheckpointReplica(
+        runtime, checkpoint_database_path=checkpoint_database,
+    )
+    replica.start()
+    statuses.put({"event": "ready", "node": peer_id})
+    try:
+        while True:
+            try:
+                command = commands.get(timeout=0.05)
+            except queue.Empty:
+                continue
+            if command == "stop":
+                break
+            if command == "snapshot":
+                with runtime._lock:
+                    role = node.role
+                    term = node.current_term
+                    commit_index = node.commit_index
+                state = replica.load("recovery-001")
+                statuses.put({
+                    "event": "snapshot", "node": peer_id, "role": role,
+                    "term": term, "commit_index": commit_index,
+                    "state_version": state.version if state else None,
+                })
+            elif isinstance(command, tuple) and command[0] == "save":
+                try:
+                    version = replica.save(
+                        command[1], expected_version=command[2],
+                        event_cursor=command[3],
+                    )
+                    statuses.put({
+                        "event": "save_result", "node": peer_id, "version": version,
+                    })
+                except Exception as exc:
+                    statuses.put({
+                        "event": "save_error", "node": peer_id, "error": str(exc),
+                    })
+    finally:
+        replica.close()
+        statuses.put({"event": "stopped", "node": peer_id})
+
+
+def test_process_local_checkpoint_replicas_apply_state_across_failover_and_restart(tmp_path):
+    import multiprocessing
+    import queue
+    import time
+
+    context = multiprocessing.get_context("spawn")
+    ids = ("node-a", "node-b", "node-c")
+    ca_key, ca_name, ca_path = _cluster_ca(tmp_path)
+    certificates = {
+        peer: _node_certificate(tmp_path, peer, ca_key, ca_name)
+        for peer in ids
+    }
+    ports = {peer: _free_port() for peer in ids}
+    statuses = context.Queue()
+    commands = {peer: context.Queue() for peer in ids}
+    processes = {}
+
+    def launch(peer):
+        cert, key = certificates[peer]
+        process = context.Process(
+            target=_process_checkpoint_replica,
+            args=(
+                peer, str(cert), str(key), str(ca_path), ports,
+                str(tmp_path / f"{peer}-process-raft.sqlite"),
+                str(tmp_path / f"{peer}-process-checkpoint.sqlite"),
+                commands[peer], statuses,
+            ),
+        )
+        process.start()
+        processes[peer] = process
+
+    def collect_until(predicate, timeout=12.0, active=None):
+        active_ids = set(active or ids)
+        latest = {}
+        events = []
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for peer in active_ids:
+                process = processes.get(peer)
+                if process is not None and process.is_alive():
+                    commands[peer].put("snapshot")
+            try:
+                while True:
+                    event = statuses.get(timeout=0.1)
+                    events.append(event)
+                    if event["event"] == "snapshot":
+                        latest[event["node"]] = event
+                    if predicate(latest, events):
+                        return latest, events
+            except queue.Empty:
+                pass
+        raise AssertionError(f"timed out waiting for process checkpoint condition: {latest}")
+
+    try:
+        for peer in ids:
+            launch(peer)
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                len([event for event in seen if event["event"] == "ready"]) >= 3
+                and len([
+                    peer for peer in ids
+                    if latest.get(peer, {}).get("role") == "leader"
+                ]) == 1
+            ),
+        )
+        leader_id = next(
+            peer for peer in ids if snapshots[peer]["role"] == "leader"
+        )
+        commands[leader_id].put(("save", checkpoint(1), None, 0))
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                any(event["event"] == "save_result" for event in seen)
+                and all(
+                    latest.get(peer, {}).get("state_version") == 1
+                    and latest.get(peer, {}).get("commit_index", 0) >= 1
+                    for peer in ids
+                )
+            ),
+        )
+        assert all(snapshots[peer]["state_version"] == 1 for peer in ids)
+
+        commands[leader_id].put("stop")
+        processes[leader_id].join(timeout=8)
+        assert not processes[leader_id].is_alive()
+        remaining = set(ids) - {leader_id}
+        snapshots, events = collect_until(
+            lambda latest, seen: len([
+                peer for peer in remaining
+                if latest.get(peer, {}).get("role") == "leader"
+            ]) == 1,
+            active=remaining,
+        )
+        replacement_id = next(
+            peer for peer in remaining if snapshots[peer]["role"] == "leader"
+        )
+        commands[replacement_id].put(("save", checkpoint(2), 1, 1))
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                any(
+                    event["event"] == "save_result" and event["version"] == 2
+                    for event in seen
+                )
+                and all(
+                    latest.get(peer, {}).get("state_version") == 2
+                    and latest.get(peer, {}).get("commit_index", 0) >= 2
+                    for peer in remaining
+                )
+            ),
+            active=remaining,
+        )
+        assert all(snapshots[peer]["state_version"] == 2 for peer in remaining)
+
+        # Restart the old leader with its own original SQLite volumes.
+        launch(leader_id)
+        snapshots, events = collect_until(
+            lambda latest, seen: (
+                any(event["event"] == "ready" and event["node"] == leader_id for event in seen)
+                and latest.get(leader_id, {}).get("state_version") == 2
+                and latest.get(leader_id, {}).get("commit_index", 0) >= 2
+            ),
+        )
+        assert snapshots[leader_id]["state_version"] == 2
+        assert all(processes[peer].is_alive() for peer in ids)
+    finally:
+        for peer, process in processes.items():
+            if process.is_alive():
+                commands[peer].put("stop")
+                process.join(timeout=8)
+                if process.is_alive():
+                    process.terminate()
+                    process.join(timeout=5)
+        for command_queue in commands.values():
+            command_queue.close()
+        statuses.close()
