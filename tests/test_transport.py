@@ -228,7 +228,8 @@ def test_mutual_tls_peer_request_checks_both_certificate_identities(tmp_path):
     listener = socket.socket()
     listener.bind(("127.0.0.1", 0))
     listener.listen(1)
-    host, port = listener.getsockname()
+    _, port = listener.getsockname()
+    host = "localhost"
     failures = []
 
     def serve():
