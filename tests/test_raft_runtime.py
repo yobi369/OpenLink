@@ -298,7 +298,7 @@ def test_three_raft_nodes_run_in_independent_os_processes_and_restart(tmp_path):
         process = context.Process(
             target=_process_node_main,
             args=(
-                peer, str(cert), str(key), str(ca_path), ports[peer],
+                peer, str(cert), str(key), str(ca_path), ports,
                 str(tmp_path / f"{peer}.process.sqlite"),
                 commands[peer], statuses,
             ),
