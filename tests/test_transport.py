@@ -31,7 +31,7 @@ def test_frame_rejects_oversized_length_before_reading_body():
     left, right = socket.socketpair()
     try:
         left.sendall(struct.pack("!I", 1025))
-        with pytest.raises(PeerProtocolError, match="size limit"):
+        with pytest.raises(PeerProtocolError, match="oversized frame"):
             receive_frame(right, max_frame_bytes=1024)
     finally:
         left.close()
