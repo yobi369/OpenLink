@@ -38,7 +38,10 @@ from .outbox import dispatch_outbox_batch
 from .payload_crypto import (
     PayloadProtectionError, protect_outbox_payload, unprotect_outbox_payload,
 )
-from .replication import ReplicatedCheckpointStore, ReplicatedStateDivergenceError
+from .replication import (
+    NetworkedReplicatedCheckpointStore, ReplicatedCheckpointStore,
+    ReplicatedStateDivergenceError,
+)
 from .raft import (
     NoQuorumError, NotLeaderError, RaftCluster, RaftEntry, RaftNode,
     RaftStorageCorruptionError, SQLiteRaftStorage,
@@ -75,7 +78,8 @@ __all__ = [
     "DurableRecoveryOutcome", "event_schedule_digest", "run_durable_federation_recovery",
     "run_authenticated_durable_federation_recovery",
     "SQLiteCheckpointStore", "StoredRecoveryState", "OutboxRecord", "dispatch_outbox_batch",
-    "ReplicatedCheckpointStore", "ReplicatedStateDivergenceError",
+    "ReplicatedCheckpointStore", "NetworkedReplicatedCheckpointStore",
+    "ReplicatedStateDivergenceError",
     "NoQuorumError", "NotLeaderError", "RaftCluster", "RaftEntry", "RaftNode",
     "RaftAppendResponse", "RaftPeerRPCClient", "RaftPeerRPCHandler", "RaftVoteResponse",
     "PeerAddress", "RaftNodeRuntime",
