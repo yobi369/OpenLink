@@ -1,6 +1,8 @@
 import socket
 import ssl
 import time
+import threading
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -404,3 +406,59 @@ def test_three_raft_nodes_run_in_independent_os_processes_and_restart(tmp_path):
         for command_queue in commands.values():
             command_queue.close()
         statuses.close()
+
+
+def test_concurrent_append_cannot_be_committed_by_earlier_quorum(monkeypatch, tmp_path):
+    runtimes = _runtime_set(tmp_path)
+    try:
+        for runtime in runtimes.values():
+            runtime.start()
+        assert _wait_until(lambda: _leader(runtimes) is not None)
+        leader = _leader(runtimes)
+        leader.heartbeat_interval = 60.0
+        leader._last_heartbeat = time.monotonic()
+
+        with leader._lock:
+            first = RaftEntry(1, leader.node.current_term, b"first-proposal")
+            leader.node.log.append(first)
+            leader.node._persist()
+
+        entered = threading.Event()
+        release = threading.Event()
+        call_sizes = []
+        errors = []
+
+        def delayed_peer_call(peer_id, operation, **kwargs):
+            call_sizes.append(len(kwargs["entries"]))
+            if not entered.is_set():
+                entered.set()
+                assert release.wait(3.0)
+            return SimpleNamespace(term=leader.node.current_term, success=True)
+
+        monkeypatch.setattr(leader, "_call_peer", delayed_peer_call)
+
+        def replicate():
+            try:
+                leader.replicate_once()
+            except Exception as exc:
+                errors.append(exc)
+
+        worker = threading.Thread(target=replicate)
+        worker.start()
+        assert entered.wait(3.0)
+
+        # A second proposal lands while the first proposal's peer RPC is in flight.
+        with leader._lock:
+            second = RaftEntry(2, leader.node.current_term, b"second-proposal")
+            leader.node.log.append(second)
+            leader.node._persist()
+
+        release.set()
+        worker.join(timeout=3.0)
+        assert not worker.is_alive()
+        assert not errors
+        assert call_sizes and all(size == 1 for size in call_sizes)
+        assert len(leader.node.log) == 2
+        assert leader.node.commit_index == 1
+    finally:
+        _stop_all(runtimes)
