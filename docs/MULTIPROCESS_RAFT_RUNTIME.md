@@ -68,4 +68,4 @@ This is an experimental runtime, not a production-complete Raft implementation. 
 - No multi-host deployment/partition campaign or physical power-loss campaign.
 - No formal verification or independent safety review.
 
-The current adapter sends the leader's complete log on replication rather than implementing optimized per-follower `nextIndex` tracking. The next engineering gate is to harden log reconciliation and conflict handling, then run the same three-node scenarios as separate OS processes and on independently hosted machines. Do not describe this as production consensus until those gates are met.
+The current adapter sends the leader's complete log on replication rather than implementing optimized per-follower `nextIndex` tracking. The next engineering gate is to run the process-level scenarios on independently hosted machines, add controlled network-partition and packet-loss campaigns, and validate membership, compaction, and crash durability. Do not describe this as production consensus until those gates are met.
