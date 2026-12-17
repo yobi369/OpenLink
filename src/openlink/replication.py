@@ -357,11 +357,14 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
         except Exception:
             for runtime in started:
                 runtime.stop()
+            self.close()
             raise
         self._started = True
         return addresses
 
     def wait_for_leader(self, timeout: float = 10.0) -> str:
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint store must be started and open")
         if (
             isinstance(timeout, bool) or not isinstance(timeout, (int, float))
             or not math.isfinite(timeout) or timeout <= 0
@@ -428,6 +431,8 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
     def _accept_authenticated_schedule_locked(
         self, producer_id: str, sequence: int, schedule_digest: str
     ) -> None:
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint store must be started and open")
         leader_id = self._require_leader_id()
         store = self.stores[leader_id]
         if store.has_authenticated_schedule(producer_id, sequence, schedule_digest):
@@ -468,13 +473,15 @@ class NetworkedReplicatedCheckpointStore(ReplicatedCheckpointStore):
 
     def synchronize(self) -> int:
         """Apply any newly committed entries visible on each local Raft node."""
-        if not self._started:
-            raise RuntimeError("networked checkpoint store must be started")
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint store must be started and open")
         return self._apply_committed()
 
     def wait_for_commit(
         self, index: int, *, timeout: float = 10.0, require_all: bool = False,
     ) -> int:
+        if not self._started or self._closed:
+            raise RuntimeError("networked checkpoint store must be started and open")
         if isinstance(index, bool) or not isinstance(index, int) or index < 1:
             raise ValueError("index must be a positive integer")
         if not isinstance(require_all, bool):
