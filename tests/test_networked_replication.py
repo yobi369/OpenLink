@@ -342,6 +342,15 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         for peer in ids
     }
     ports = {peer: _free_port() for peer in ids}
+    proxies = {}
+    peer_ports = {peer: {} for peer in ids}
+    for source in ids:
+        for destination in ids:
+            if source == destination:
+                continue
+            proxy = _TCPFaultProxy(ports[destination])
+            proxies[(source, destination)] = proxy
+            peer_ports[source][destination] = proxy.port
     statuses = context.Queue()
     commands = {peer: context.Queue() for peer in ids}
     processes = {}
@@ -351,7 +360,7 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         process = context.Process(
             target=_process_checkpoint_replica,
             args=(
-                peer, str(cert), str(key), str(ca_path), ports,
+                peer, str(cert), str(key), str(ca_path), peer_ports[peer],
                 str(tmp_path / f"{peer}-process-raft.sqlite"),
                 str(tmp_path / f"{peer}-process-checkpoint.sqlite"),
                 commands[peer], statuses,
@@ -410,9 +419,22 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         )
         assert all(snapshots[peer]["state_version"] == 1 for peer in ids)
 
-        commands[leader_id].put("stop")
-        processes[leader_id].join(timeout=8)
-        assert not processes[leader_id].is_alive()
+        # Drop all TCP paths to/from the leader, keeping the follower pair connected.
+        for (source, destination), proxy in proxies.items():
+            if source == leader_id or destination == leader_id:
+                proxy.block()
+        commands[leader_id].put(("save", checkpoint(2), 1, 1))
+        _, events = collect_until(
+            lambda latest, seen: any(
+                event["event"] == "save_error" and event["node"] == leader_id
+                for event in seen
+            ),
+        )
+        assert any(
+            event["event"] == "save_error" and event["node"] == leader_id
+            for event in events
+        )
+
         remaining = set(ids) - {leader_id}
         snapshots, events = collect_until(
             lambda latest, seen: len([
@@ -441,7 +463,22 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
         )
         assert all(snapshots[peer]["state_version"] == 2 for peer in remaining)
 
-        # Restart the old leader with its own original SQLite volumes.
+        # Heal real TCP paths; the former leader must reject its stale suffix and catch up.
+        for proxy in proxies.values():
+            proxy.heal()
+        snapshots, events = collect_until(
+            lambda latest, seen: all(
+                latest.get(peer, {}).get("state_version") == 2
+                and latest.get(peer, {}).get("commit_index", 0) >= 2
+                for peer in ids
+            ),
+        )
+        assert snapshots[leader_id]["state_version"] == 2
+
+        # Restart the healed former leader using its original SQLite volumes.
+        commands[leader_id].put("stop")
+        processes[leader_id].join(timeout=8)
+        assert not processes[leader_id].is_alive()
         launch(leader_id)
         snapshots, events = collect_until(
             lambda latest, seen: (
@@ -460,6 +497,8 @@ def test_process_local_checkpoint_replicas_apply_state_across_failover_and_resta
                 if process.is_alive():
                     process.terminate()
                     process.join(timeout=5)
+        for proxy in proxies.values():
+            proxy.close()
         for command_queue in commands.values():
             command_queue.close()
         statuses.close()
