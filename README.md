@@ -33,6 +33,7 @@ The implementation focuses on reproducible, deterministic network simulation:
 17. Exercise a deterministic Raft protocol model under majority/minority partitions, leader replacement, and conflicting uncommitted log suffixes.
 18. Provide a bounded JSON RPC framing primitive over mutually authenticated TLS, with certificate-bound peer identities and explicit peer allowlists.
 19. Encode and validate Raft RequestVote and AppendEntries RPCs over the authenticated peer transport, binding candidate/leader IDs to the TLS-authenticated sender.
+20. Run an experimental multi-process-per-node runtime with randomized elections, TLS listeners, heartbeats, and quorum-gated proposals.
 
 The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
@@ -70,3 +71,6 @@ The simulator is intended for controlled research. OpenLink does not scan, acces
 ## License
 
 License selection is pending. Until a license is added, standard copyright applies; do not assume the repository is open-source licensed.
+
+
+An experimental `RaftNodeRuntime` now runs a node over its own TCP/TLS listener, campaigns using randomized election deadlines, sends periodic heartbeats, and commits proposals after majority acknowledgements. The integration suite starts three separately configured node runtimes with distinct TLS identities and SQLite files, verifies replication and leader replacement. The current tests use independent threads and real TCP/TLS sockets on one host; cross-host partition campaigns, full Raft conflict optimization, dynamic membership, snapshots, and production readiness remain unproven. See `docs/MULTIPROCESS_RAFT_RUNTIME.md`.
