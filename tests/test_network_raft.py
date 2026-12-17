@@ -56,7 +56,7 @@ def test_append_entries_applies_authenticated_leader_log_and_commit():
             "index": 1, "term": 1,
             "command_b64": base64.b64encode(b"checkpoint-event").decode("ascii"),
         }],
-        "leader_commit": 1,
+        "leader_commit": 1, "replace_log": False,
     })
     assert response == {"term": 1, "success": True}
     assert node.log == [RaftEntry(1, 1, b"checkpoint-event")]
@@ -69,7 +69,7 @@ def test_append_entries_rejects_leader_spoofing_and_malformed_commands():
         rpc("node-a", {
             "rpc": "append_entries", "term": 1, "leader_id": "node-c",
             "previous_index": 0, "previous_term": 0, "entries": [],
-            "leader_commit": 0,
+            "leader_commit": 0, "replace_log": False,
         })
     with pytest.raises(PeerProtocolError, match="base64"):
         rpc("node-a", {
