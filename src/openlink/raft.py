@@ -7,6 +7,7 @@ This is a research harness, not a networked production Raft service.
 from __future__ import annotations
 
 import sqlite3
+import threading
 from dataclasses import dataclass, field
 
 
@@ -41,7 +42,10 @@ class SQLiteRaftStorage:
     """Atomic local persistence for one Raft node's term, vote, log and commit index."""
 
     def __init__(self, database: str) -> None:
-        self.connection = sqlite3.connect(database, timeout=10, isolation_level=None)
+        self.connection = sqlite3.connect(
+            database, timeout=10, isolation_level=None, check_same_thread=False
+        )
+        self._lock = threading.RLock()
         self.connection.execute("PRAGMA journal_mode=WAL")
         self.connection.execute("PRAGMA synchronous=FULL")
         self.connection.execute("PRAGMA fullfsync=ON")
@@ -63,51 +67,54 @@ class SQLiteRaftStorage:
         """)
 
     def load(self):
-        state = self.connection.execute(
-            "SELECT current_term, voted_for, commit_index FROM raft_state WHERE singleton=1"
-        ).fetchone()
-        entries = self.connection.execute(
-            "SELECT entry_index, term, command FROM raft_log ORDER BY entry_index"
-        ).fetchall()
-        decoded = [RaftEntry(index, term, bytes(command)) for index, term, command in entries]
-        if state is None:
-            if decoded:
-                raise RaftStorageCorruptionError("Raft log exists without persistent node state")
-        else:
-            current_term, voted_for, commit_index = state
-            if (
-                current_term < 0 or commit_index < 0 or commit_index > len(decoded)
-                or (decoded and current_term < decoded[-1].term)
-                or any(entry.index != index for index, entry in enumerate(decoded, start=1))
-                or any(left.term > right.term for left, right in zip(decoded, decoded[1:]))
-            ):
-                raise RaftStorageCorruptionError("persisted Raft term, log or commit index is inconsistent")
-        return state, decoded
+        with self._lock:
+            state = self.connection.execute(
+                "SELECT current_term, voted_for, commit_index FROM raft_state WHERE singleton=1"
+            ).fetchone()
+            entries = self.connection.execute(
+                "SELECT entry_index, term, command FROM raft_log ORDER BY entry_index"
+            ).fetchall()
+            decoded = [RaftEntry(index, term, bytes(command)) for index, term, command in entries]
+            if state is None:
+                if decoded:
+                    raise RaftStorageCorruptionError("Raft log exists without persistent node state")
+            else:
+                current_term, voted_for, commit_index = state
+                if (
+                    current_term < 0 or commit_index < 0 or commit_index > len(decoded)
+                    or (decoded and current_term < decoded[-1].term)
+                    or any(entry.index != index for index, entry in enumerate(decoded, start=1))
+                    or any(left.term > right.term for left, right in zip(decoded, decoded[1:]))
+                ):
+                    raise RaftStorageCorruptionError("persisted Raft term, log or commit index is inconsistent")
+            return state, decoded
 
     def save(self, current_term, voted_for, commit_index, log) -> None:
-        connection = self.connection
-        connection.execute("BEGIN IMMEDIATE")
-        try:
-            connection.execute("""
-                INSERT INTO raft_state(singleton, current_term, voted_for, commit_index)
-                VALUES(1, ?, ?, ?)
-                ON CONFLICT(singleton) DO UPDATE SET
-                    current_term=excluded.current_term,
-                    voted_for=excluded.voted_for,
-                    commit_index=excluded.commit_index
-            """, (current_term, voted_for, commit_index))
-            connection.execute("DELETE FROM raft_log")
-            connection.executemany(
-                "INSERT INTO raft_log(entry_index, term, command) VALUES(?, ?, ?)",
-                [(entry.index, entry.term, entry.command) for entry in log],
-            )
-            connection.execute("COMMIT")
-        except Exception:
-            connection.execute("ROLLBACK")
-            raise
+        with self._lock:
+            connection = self.connection
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                connection.execute("""
+                    INSERT INTO raft_state(singleton, current_term, voted_for, commit_index)
+                    VALUES(1, ?, ?, ?)
+                    ON CONFLICT(singleton) DO UPDATE SET
+                        current_term=excluded.current_term,
+                        voted_for=excluded.voted_for,
+                        commit_index=excluded.commit_index
+                """, (current_term, voted_for, commit_index))
+                connection.execute("DELETE FROM raft_log")
+                connection.executemany(
+                    "INSERT INTO raft_log(entry_index, term, command) VALUES(?, ?, ?)",
+                    [(entry.index, entry.term, entry.command) for entry in log],
+                )
+                connection.execute("COMMIT")
+            except Exception:
+                connection.execute("ROLLBACK")
+                raise
 
     def close(self) -> None:
-        self.connection.close()
+        with self._lock:
+            self.connection.close()
 
 
 @dataclass(slots=True)
@@ -189,13 +196,16 @@ class RaftNode:
             if existing_index < len(self.log):
                 existing = self.log[existing_index]
                 if existing.term != entry.term:
+                    if entry.index <= self.commit_index:
+                        self._persist()
+                        return False
                     del self.log[existing_index:]
                 elif existing.command != entry.command:
                     raise ValueError("Raft log matching invariant violated")
             if existing_index == len(self.log):
                 self.log.append(entry)
             previous_index = entry.index
-        self.commit_index = min(leader_commit, len(self.log))
+        self.commit_index = max(self.commit_index, min(leader_commit, len(self.log)))
         self._persist()
         return True
 

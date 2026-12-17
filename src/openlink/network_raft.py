@@ -72,10 +72,12 @@ class RaftPeerRPCHandler:
         if rpc == "append_entries":
             _keys(payload, {
                 "rpc", "term", "leader_id", "previous_index", "previous_term",
-                "entries", "leader_commit",
+                "entries", "leader_commit", "replace_log",
             })
             if payload["leader_id"] != sender_id:
                 raise PeerAuthenticationError("leader ID does not match authenticated sender")
+            if not isinstance(payload["replace_log"], bool):
+                raise PeerProtocolError("replace_log must be a boolean")
             raw_entries = payload["entries"]
             if not isinstance(raw_entries, list) or len(raw_entries) > 10_000:
                 raise PeerProtocolError("entries must be a list containing at most 10000 items")
@@ -95,6 +97,8 @@ class RaftPeerRPCHandler:
                     _integer(raw["term"], "entry.term", minimum=1),
                     command,
                 ))
+            if payload["replace_log"] and len(entries) < self.node.commit_index:
+                return {"term": self.node.current_term, "success": False}
             accepted = self.node.append_entries(
                 _integer(payload["term"], "term", minimum=1),
                 sender_id,
@@ -103,6 +107,9 @@ class RaftPeerRPCHandler:
                 tuple(entries),
                 _integer(payload["leader_commit"], "leader_commit"),
             )
+            if accepted and payload["replace_log"] and len(self.node.log) > len(entries):
+                del self.node.log[len(entries):]
+                self.node._persist()
             return {"term": self.node.current_term, "success": accepted}
         raise PeerProtocolError("unsupported Raft RPC method")
 
@@ -136,9 +143,12 @@ class RaftPeerRPCClient:
         self, peer_id: str, host: str, port: int, *, term: int,
         previous_index: int, previous_term: int, entries: tuple[RaftEntry, ...],
         leader_commit: int,
+        replace_log: bool = False,
     ) -> RaftAppendResponse:
         if not isinstance(entries, tuple) or any(not isinstance(item, RaftEntry) for item in entries):
             raise TypeError("entries must be a tuple of RaftEntry values")
+        if not isinstance(replace_log, bool):
+            raise TypeError("replace_log must be a boolean")
         payload = {
             "rpc": "append_entries",
             "term": _integer(term, "term", minimum=1),
@@ -153,6 +163,7 @@ class RaftPeerRPCClient:
                 for entry in entries
             ],
             "leader_commit": _integer(leader_commit, "leader_commit"),
+            "replace_log": replace_log,
         }
         response = self.transport.request(peer_id, host, port, payload)
         if set(response) != {"term", "success"} or not isinstance(response["success"], bool):
