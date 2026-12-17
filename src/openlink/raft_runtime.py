@@ -41,6 +41,9 @@ class _RuntimeRPCHandler:
     def __call__(self, sender_id: str, payload: dict[str, Any]) -> Mapping[str, Any]:
         with self.runtime._lock:
             result = self.runtime._rpc_handler(sender_id, payload)
+            if payload.get("rpc") == "request_vote" and result.get("vote_granted"):
+                self.runtime._last_leader_contact = time.monotonic()
+                self.runtime._reset_election_deadline()
             if payload.get("rpc") == "append_entries" and result.get("success"):
                 self.runtime._last_leader_contact = time.monotonic()
                 self.runtime._reset_election_deadline()
@@ -270,7 +273,7 @@ class RaftNodeRuntime:
                 response = self._call_peer(
                     peer_id, "append",
                     term=term, previous_index=0, previous_term=0,
-                    entries=log, leader_commit=commit_index,
+                    entries=log, leader_commit=commit_index, replace_log=True,
                 )
             except (OSError, TimeoutError, RuntimeError, ValueError):
                 continue
