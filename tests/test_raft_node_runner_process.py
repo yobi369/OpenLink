@@ -1,5 +1,5 @@
+import ipaddress
 import json
-import os
 import queue
 import socket
 import subprocess
@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -60,7 +61,7 @@ def _write_lab_certificates(directory, peer_ids):
             .add_extension(
                 x509.SubjectAlternativeName([
                     x509.DNSName("localhost"),
-                    x509.IPAddress(__import__("ipaddress").ip_address("127.0.0.1")),
+                    x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
                     x509.UniformResourceIdentifier(f"urn:openlink:peer:{peer_id}"),
                 ]),
                 critical=False,
@@ -153,7 +154,7 @@ def test_three_runner_processes_elect_commit_and_replicate(tmp_path):
                 stderr=subprocess.DEVNULL,
                 text=True,
                 bufsize=1,
-                cwd=os.getcwd(),
+                cwd=Path(__file__).resolve().parents[1],
             )
             node = _NodeProcess(process)
             nodes[peer_id] = node
