@@ -98,3 +98,45 @@ def test_networked_checkpoint_state_replays_after_node_restart(tmp_path):
             restarted.load(node_id, "recovery-001").version == 1
             for node_id in restarted_runtimes
         )
+
+
+def test_networked_checkpoint_state_machine_continues_after_leader_stops(tmp_path):
+    runtimes = _runtime_set(tmp_path)
+    replicated = NetworkedReplicatedCheckpointStore(
+        runtimes, checkpoint_database_paths=checkpoint_paths(tmp_path),
+    )
+    try:
+        replicated.start()
+        old_leader_id = replicated.wait_for_leader()
+        replicated.save(checkpoint(1), expected_version=None, event_cursor=0)
+        assert replicated.wait_for_commit(1, require_all=True, timeout=8) == 3
+
+        # Stop the former leader process; the remaining two nodes retain quorum.
+        replicated.runtimes[old_leader_id].stop()
+        new_leader_id = replicated.wait_for_leader(timeout=8)
+        assert new_leader_id != old_leader_id
+        assert replicated.save(checkpoint(2), expected_version=1, event_cursor=1) == 2
+        assert replicated.wait_for_commit(2, require_all=False, timeout=8) == 2
+
+        for node_id in set(runtimes) - {old_leader_id}:
+            state = replicated.load(node_id, "recovery-001")
+            assert state.version == 2
+            assert state.checkpoint == checkpoint(2)
+    finally:
+        replicated.close()
+
+
+def test_networked_outbox_operations_require_one_observable_leader(tmp_path):
+    runtimes = _runtime_set(tmp_path)
+    replicated = NetworkedReplicatedCheckpointStore(
+        runtimes, checkpoint_database_paths=checkpoint_paths(tmp_path),
+    )
+    try:
+        import pytest
+
+        with pytest.raises(RuntimeError, match="single observable Raft leader"):
+            replicated.claim_outbox("worker-a")
+        with pytest.raises(RuntimeError, match="started and open"):
+            replicated.save(checkpoint(1), expected_version=None)
+    finally:
+        replicated.close()
