@@ -30,7 +30,7 @@ The implementation focuses on reproducible, deterministic network simulation:
 14. Protect persisted outbox payloads with AES-256-GCM and bind ciphertext to message ID and destination.
 15. Commit protected delivery payloads to a SQLite transactional outbox alongside the terminal checkpoint and local deduplication receipt.
 16. Dispatch outbox records with leases and stable receiver idempotency keys; use WAL mode and FULL synchronous commits.
-17. Exercise a deterministic Raft protocol model under majority/minority partitions, leader replacement, and conflicting uncommitted log suffixes.
+17. Exercise a deterministic Raft protocol model under majority/minority partitions, leader replacement, and conflicting uncommitted log suffixes.\n18. Provide a bounded JSON RPC framing primitive over mutually authenticated TLS, with certificate-bound peer identities and explicit peer allowlists.
 
 The packet engine is a discrete-time research abstraction, not a complete wire-compatible IPv4/IPv6 stack. IP fragment headers, ICMP, TCP/QUIC congestion control, propagation delay, radio MAC scheduling, and operating-system packet handling are not implemented.
 
@@ -53,7 +53,7 @@ The federation layer models independently administered domains, bilateral peerin
 
 The recovery engine models scheduled peering withdrawal, domain/link outages, alternative policy-approved routes, and resumable hop checkpoints. The durable coordinator accepts a complete event schedule, validates its digest and cursor, and can require an Ed25519 signature plus a persistent producer sequence to prevent forged or replayed schedules. SQLite uses WAL and FULL synchronous commits. A protected payload can be placed in a transactional outbox with the final checkpoint and receipt; the dispatcher retries with a stable idempotency key, requiring the receiver to deduplicate atomically. SQLite checkpoints and producer sequence state can now be committed through a deterministic Raft-backed replicated state machine across independent local SQLite databases. The model tests quorum and partition safety and persists each node's term, vote, log and commit index. Its transport is still in-memory, not a networked multi-host service. Outbox leases/acknowledgements are local to the active leader; failover can redeliver, and the remote receiver must deduplicate by idempotency key. This remains at-least-once handoff, not exactly-once external effects. Abrupt process-exit tests do not prove physical power-loss behavior.
 
-The packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, deployed Internet gateway, production peer-authenticated transport, or global connectivity is implemented. Simulation does not prove real-world performance.
+A mutually authenticated TLS peer-transport primitive now validates certificate chains, hostname identity, OpenLink URI peer identity, allowlists, request correlation, and bounded JSON frames. It is not yet integrated with Raft elections or log replication; multi-host consensus remains unimplemented. See docs/AUTHENTICATED_PEER_TRANSPORT.md.\n\nThe packet and benchmark engines use synthetic discrete-time experiments. No live-device discovery, radio transmission, deployed Internet gateway, production peer-authenticated transport, or global connectivity is implemented. Simulation does not prove real-world performance.
 
 ## Development
 
