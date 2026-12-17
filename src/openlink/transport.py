@@ -183,6 +183,7 @@ class TLSJSONPeerTransport:
         """Authenticate and handle one accepted socket; caller owns the listener loop."""
         if not callable(handler):
             raise TypeError("handler must be callable")
+        raw_connection.settimeout(self.timeout)
         with self.server_context.wrap_socket(raw_connection, server_side=True) as connection:
             connection.settimeout(self.timeout)
             sender = peer_id_from_certificate(connection.getpeercert())
