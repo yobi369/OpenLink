@@ -16,13 +16,18 @@ and a controlled leader-isolation scenario. The isolation test injects inbound
 and outbound RPC failures at the runtime boundary; it is not yet an external
 firewall or cross-host partition campaign.
 
-Important boundary: `ReplicatedCheckpointStore` currently uses the deterministic
-in-memory `RaftCluster` model. It has not yet been wired to the networked
-`RaftNodeRuntime` as an application state machine. Therefore the current
-networked runtime demonstrates replicated Raft log entries, not networked
-replication of the checkpoint/producer-sequence application state. Outbox
-lease/ack status remains local to the active leader and may cause safe duplicate
-handoff attempts after failover.
+The existing `ReplicatedCheckpointStore` remains available for deterministic
+in-memory experiments. A new `NetworkedReplicatedCheckpointStore` now wires the
+same checkpoint and producer-sequence command format to the networked
+`RaftNodeRuntime`. Each node applies only its locally committed log prefix to
+its own SQLite checkpoint store. The integration tests cover checkpoint version
+updates, producer-sequence replication, transactional outbox insertion, and
+replay of committed state after a three-node restart. The tests run on one host;
+they do not yet prove cross-host storage or network failure behavior.
+
+Outbox lease/ack status remains local to the active leader and may cause safe
+duplicate handoff attempts after failover. The remote receiver must deduplicate
+atomically using the stable idempotency key.
 
 Dynamic membership, joint consensus, snapshot installation/log compaction,
 linearizable reads, independent-host validation, and physical power-loss
@@ -37,9 +42,10 @@ validation remain open. This is not a production multi-host consensus service.
 - A persistent membership configuration and controlled membership-change process.
 - Election timers, heartbeat monitoring, retry/backoff, bounded replication queues,
   snapshot/compaction and log repair.
-- A state-machine adapter that commits event-log entries before applying them to
-  recovery/checkpoint state.
-- An outbox commit tied to the replicated state-machine commit index.
+- Production-grade supervision and a state-machine adapter that applies committed
+  event-log entries before exposing recovery/checkpoint state.
+- A replicated outbox workflow with receiver-side idempotency and operational
+  controls for duplicate handoff after leader failover.
 - Monitoring for leader changes, quorum loss, replication lag, disk pressure,
   log growth, and failed snapshots.
 
@@ -70,7 +76,9 @@ validation remain open. This is not a production multi-host consensus service.
 
 ## Status
 
-The in-memory protocol and separate SQLite node-persistence model are implemented
-and tested. The independent-host deployment/validation, production identity lifecycle, networked
-checkpoint state-machine integration, and actual three-host fault-injection campaign
-remain unimplemented. Do not claim production multi-host consensus until those gates pass.
+The deterministic model, authenticated network runtime, per-follower conflict
+backtracking, controlled partition/recovery tests, and networked checkpoint
+state-machine adapter are implemented and tested on one host. Independent-host
+deployment/validation, production identity lifecycle, dynamic membership, snapshot
+installation/log compaction, physical power-loss validation, and an actual
+three-host fault-injection campaign remain unimplemented. Do not claim production multi-host consensus until those gates pass.
