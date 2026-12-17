@@ -169,6 +169,26 @@ def test_three_node_runtime_elects_replacement_after_leader_stops(tmp_path):
         assert _wait_until(lambda: all(
             runtime.node.commit_index == 1 for runtime in active.values()
         ))
+
+        # Restart the failed node from its own SQLite state and verify catch-up.
+        old_storage = old_leader.node.storage
+        old_storage.close()
+        old_leader.node.storage = None
+        recovered_node = RaftNode(
+            old_id, storage=SQLiteRaftStorage(str(tmp_path / f"{old_id}.sqlite")),
+        )
+        recovered_runtime = RaftNodeRuntime(
+            recovered_node, old_leader.transport, old_leader.bind_address,
+            old_leader.peers, election_timeout=(0.4, 0.65),
+            heartbeat_interval=0.1, random_seed=7,
+        )
+        runtimes[old_id] = recovered_runtime
+        recovered_runtime.start()
+        assert _wait_until(lambda: (
+            recovered_runtime.node.commit_index == 1
+            and len(recovered_runtime.node.log) == 1
+        ))
+        assert recovered_runtime.node.log[0].command == b"after-leader-failure"
     finally:
         _stop_all(runtimes)
 
