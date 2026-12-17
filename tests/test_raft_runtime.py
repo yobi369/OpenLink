@@ -128,6 +128,49 @@ def _stop_all(runtimes):
             runtime.node.storage.close()
 
 
+def test_runtime_backtracks_and_repairs_conflicting_follower_suffix(tmp_path):
+    runtimes = _runtime_set(tmp_path)
+    try:
+        for runtime in runtimes.values():
+            runtime.start()
+        assert _wait_until(lambda: _leader(runtimes) is not None)
+        leader = _leader(runtimes)
+        follower_id = next(peer for peer in runtimes if peer != leader.node.node_id)
+        follower = runtimes[follower_id]
+
+        # Model a leader with a newer-term entry and a follower retaining an
+        # uncommitted suffix from an older term.
+        with leader._lock:
+            leader.node.current_term = 2
+            leader.node.log = [
+                RaftEntry(1, 1, b"shared-prefix"),
+                RaftEntry(2, 2, b"new-leader-entry"),
+            ]
+            leader.node.commit_index = 0
+            leader.node.role = "leader"
+            leader.node.leader_id = leader.node.node_id
+            leader._next_index[follower_id] = 3
+            leader.node._persist()
+        with follower._lock:
+            follower.node.current_term = 2
+            follower.node.log = [
+                RaftEntry(1, 1, b"shared-prefix"),
+                RaftEntry(2, 1, b"stale-uncommitted-entry"),
+            ]
+            follower.node.commit_index = 0
+            follower.node._persist()
+
+        acknowledgements = leader.replicate_once()
+        assert acknowledgements >= leader.majority
+        assert [entry.command for entry in follower.node.log] == [
+            b"shared-prefix", b"new-leader-entry",
+        ]
+        assert follower.node.log[1].term == 2
+        assert leader._next_index[follower_id] == 3
+    finally:
+        _stop_all(runtimes)
+
+
 def test_three_independent_tls_nodes_elect_replicate_and_commit(tmp_path):
     runtimes = _runtime_set(tmp_path)
     try:

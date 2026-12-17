@@ -36,6 +36,7 @@ class RaftVoteResponse:
 class RaftAppendResponse:
     term: int
     success: bool
+    conflict_index: int | None = None
 
 
 class RaftPeerRPCHandler:
@@ -97,20 +98,61 @@ class RaftPeerRPCHandler:
                     _integer(raw["term"], "entry.term", minimum=1),
                     command,
                 ))
+            request_term = _integer(payload["term"], "term", minimum=1)
+            previous_index = _integer(payload["previous_index"], "previous_index")
+            previous_term = _integer(payload["previous_term"], "previous_term")
+            if request_term < self.node.current_term:
+                return {
+                    "term": self.node.current_term, "success": False,
+                    "conflict_index": len(self.node.log) + 1,
+                }
+            if request_term > self.node.current_term:
+                self.node.current_term = request_term
+                self.node.voted_for = None
+            # A same-term AppendEntries from an authenticated leader also
+            # forces a candidate/old leader to become a follower, even when
+            # the log consistency check below rejects this particular batch.
+            self.node.role = "follower"
+            self.node.leader_id = sender_id
+            self.node._persist()
+            if previous_index > len(self.node.log):
+                return {
+                    "term": self.node.current_term, "success": False,
+                    "conflict_index": len(self.node.log) + 1,
+                }
+            if previous_index:
+                local_term = self.node.log[previous_index - 1].term
+                if local_term != previous_term:
+                    conflict_index = previous_index
+                    while (
+                        conflict_index > 1
+                        and self.node.log[conflict_index - 2].term == local_term
+                    ):
+                        conflict_index -= 1
+                    return {
+                        "term": self.node.current_term, "success": False,
+                        "conflict_index": conflict_index,
+                    }
             if payload["replace_log"] and len(entries) < self.node.commit_index:
-                return {"term": self.node.current_term, "success": False}
+                return {
+                    "term": self.node.current_term, "success": False,
+                    "conflict_index": self.node.commit_index + 1,
+                }
             accepted = self.node.append_entries(
-                _integer(payload["term"], "term", minimum=1),
+                request_term,
                 sender_id,
-                _integer(payload["previous_index"], "previous_index"),
-                _integer(payload["previous_term"], "previous_term"),
+                previous_index,
+                previous_term,
                 tuple(entries),
                 _integer(payload["leader_commit"], "leader_commit"),
             )
             if accepted and payload["replace_log"] and len(self.node.log) > len(entries):
                 del self.node.log[len(entries):]
                 self.node._persist()
-            return {"term": self.node.current_term, "success": accepted}
+            return {
+                "term": self.node.current_term, "success": accepted,
+                "conflict_index": None if accepted else max(1, previous_index),
+            }
         raise PeerProtocolError("unsupported Raft RPC method")
 
 
@@ -166,6 +208,21 @@ class RaftPeerRPCClient:
             "replace_log": replace_log,
         }
         response = self.transport.request(peer_id, host, port, payload)
-        if set(response) != {"term", "success"} or not isinstance(response["success"], bool):
+        if (
+            set(response) != {"term", "success", "conflict_index"}
+            or not isinstance(response["success"], bool)
+            or (
+                response["conflict_index"] is not None
+                and (
+                    isinstance(response["conflict_index"], bool)
+                    or not isinstance(response["conflict_index"], int)
+                    or response["conflict_index"] < 1
+                )
+            )
+        ):
             raise PeerProtocolError("AppendEntries response is malformed")
-        return RaftAppendResponse(_integer(response["term"], "response.term"), response["success"])
+        return RaftAppendResponse(
+            _integer(response["term"], "response.term"),
+            response["success"],
+            response["conflict_index"],
+        )
