@@ -53,9 +53,9 @@ For clients, peer hostnames must match DNS/IP subjectAltNames in the remote peer
 
 ## Current validation
 
-The test suite starts three independent runtime instances with distinct TLS identities, distinct TCP listeners, and distinct SQLite databases. It verifies leader election, a replicated proposal, majority commit propagation, and election of a replacement after stopping the leader.
+The test suite exercises the runtime at two levels. A threaded integration test starts three runtime instances with distinct TLS identities, TCP listeners, and SQLite databases. A process-level integration test starts three independent OS processes using separate certificates, listeners, and SQLite files; it verifies election, proposal replication, majority commit propagation, leader termination, replacement election, and restart/catch-up of the stopped node.
 
-These are independent runtime instances and real TCP/TLS sockets, but they execute as threads in one test process on one host. They are not evidence of cross-host behavior, network partition safety, power-loss durability, or production readiness.
+These process tests use real TCP/TLS sockets on one host. They are meaningful evidence of process isolation and restart recovery, but they are not evidence of cross-host network behavior, adversarial network partition safety, physical power-loss durability, or production readiness.
 
 ## Explicit limitations and next gates
 
